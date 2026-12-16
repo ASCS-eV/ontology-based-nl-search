@@ -2,18 +2,25 @@
  * Graceful-shutdown orchestration tests.
  *
  * Regression coverage for the dev/prod shutdown hang: before this, the
- * API entrypoint registered no SIGINT/SIGTERM handler, so the ref'd
- * Oxigraph worker thread kept the event loop alive and Ctrl+C / SIGTERM
- * hung (turbo "tasks taking awhile to shut down"; stalled container
- * rollouts). These assert the drain ordering, the watchdog, the
- * double-signal escalation, and the pre-`serve()` (null server) window.
+ * API entrypoint registered no SIGINT/SIGTERM handler (or used `process.once`
+ * without draining open HTTP/SSE sockets), so active `/search/stream` sockets,
+ * the ref'd Oxigraph worker thread, or a running Copilot runtime subprocess
+ * kept the event loop alive and Ctrl+C / SIGTERM hung. These assert the drain
+ * ordering, bounded socket drain + SSE teardown on a real `node:http` server,
+ * signal wiring (`process.on` + `SIGBREAK`), watchdog, and double-signal
+ * escalation.
  */
+import { EventEmitter } from 'node:events'
+import { createServer, type Server } from 'node:http'
+
 import type { ServerType } from '@hono/node-server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import {
   createListenErrorHandler,
   createShutdownHandler,
+  registerShutdownSignals,
+  SHUTDOWN_SIGNALS,
   type ShutdownLogger,
 } from '../lifecycle.js'
 
@@ -42,9 +49,15 @@ describe('createShutdownHandler', () => {
     vi.useRealTimers()
   })
 
-  it('closes the server, then the store, then exits 0 — in that order', async () => {
+  it('closes server, idle connections, store, authoring, and LLM backend in order without force-closing when already drained', async () => {
     const order: string[] = []
-    const server = fakeServer()
+    const server = fakeServer() as ServerType & {
+      closed: boolean
+      closeIdleConnections: () => void
+      closeAllConnections: () => void
+    }
+    server.closeIdleConnections = () => order.push('idle')
+    server.closeAllConnections = () => order.push('all')
     const exit = vi.fn()
     const handler = createShutdownHandler({
       getServer: () => server,
@@ -53,6 +66,9 @@ describe('createShutdownHandler', () => {
       }),
       closeAuthoring: vi.fn().mockImplementation(async () => {
         order.push('authoring')
+      }),
+      closeLlm: vi.fn().mockImplementation(async () => {
+        order.push('llm')
       }),
       log: fakeLogger(),
       exit: exit as unknown as (code: number) => void,
@@ -67,19 +83,67 @@ describe('createShutdownHandler', () => {
 
     await handler('SIGTERM')
 
-    expect(order).toEqual(['server', 'store', 'authoring'])
+    expect(order).toEqual(['server', 'idle', 'store', 'authoring', 'llm'])
     expect(server.closed).toBe(true)
     expect(exit).toHaveBeenCalledWith(0)
   })
 
-  it('still closes the store and authoring engine and exits 0 when the server is not up yet', async () => {
+  it('closes remaining active sockets after socketDrainMs when server.close stays pending', async () => {
+    const order: string[] = []
+    let finishClose: (() => void) | undefined
+    const server = {
+      close(cb?: () => void) {
+        order.push('server')
+        finishClose = cb
+        return server
+      },
+      closeIdleConnections() {
+        order.push('idle')
+      },
+      closeAllConnections() {
+        order.push('all')
+        finishClose?.()
+      },
+    } as unknown as ServerType
+    const exit = vi.fn()
+    const handler = createShutdownHandler({
+      getServer: () => server,
+      closeStore: vi.fn().mockImplementation(async () => {
+        order.push('store')
+      }),
+      closeAuthoring: vi.fn().mockImplementation(async () => {
+        order.push('authoring')
+      }),
+      closeLlm: vi.fn().mockImplementation(async () => {
+        order.push('llm')
+      }),
+      log: fakeLogger(),
+      exit: exit as unknown as (code: number) => void,
+      socketDrainMs: 250,
+      graceMs: 2_000,
+    })
+
+    const done = handler('SIGINT')
+    expect(order).toEqual(['server', 'idle'])
+    expect(exit).not.toHaveBeenCalled()
+
+    await vi.advanceTimersByTimeAsync(250)
+    await done
+
+    expect(order).toEqual(['server', 'idle', 'all', 'store', 'authoring', 'llm'])
+    expect(exit).toHaveBeenCalledWith(0)
+  })
+
+  it('still closes the store, authoring engine, and LLM backend and exits 0 when the server is not up yet', async () => {
     const closeStore = vi.fn().mockResolvedValue(undefined)
     const closeAuthoring = vi.fn().mockResolvedValue(undefined)
+    const closeLlm = vi.fn().mockResolvedValue(undefined)
     const exit = vi.fn()
     const handler = createShutdownHandler({
       getServer: () => null, // pre-serve() window
       closeStore,
       closeAuthoring,
+      closeLlm,
       log: fakeLogger(),
       exit: exit as unknown as (code: number) => void,
     })
@@ -88,6 +152,7 @@ describe('createShutdownHandler', () => {
 
     expect(closeStore).toHaveBeenCalledOnce()
     expect(closeAuthoring).toHaveBeenCalledOnce()
+    expect(closeLlm).toHaveBeenCalledOnce()
     expect(exit).toHaveBeenCalledWith(0)
   })
 
@@ -145,6 +210,159 @@ describe('createShutdownHandler', () => {
 
     await handler('SIGTERM')
     expect(exit).toHaveBeenCalledWith(1)
+  })
+
+  it('exits 1 when closeLlm rejects', async () => {
+    const exit = vi.fn()
+    const handler = createShutdownHandler({
+      getServer: () => null,
+      closeStore: vi.fn().mockResolvedValue(undefined),
+      closeAuthoring: vi.fn().mockResolvedValue(undefined),
+      closeLlm: vi.fn().mockRejectedValue(new Error('llm stop failed')),
+      log: fakeLogger(),
+      exit: exit as unknown as (code: number) => void,
+    })
+
+    await handler('SIGTERM')
+    expect(exit).toHaveBeenCalledWith(1)
+  })
+})
+
+describe('createShutdownHandler — real HTTP server socket regression', () => {
+  const openServers: Server[] = []
+
+  afterEach(async () => {
+    while (openServers.length > 0) {
+      const s = openServers.pop()!
+      s.closeAllConnections?.()
+      await new Promise<void>((resolve) => s.close(() => resolve()))
+    }
+  })
+
+  it('closes an open SSE stream and exits 0 well before the watchdog ceiling', async () => {
+    const server = createServer((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      res.write('event: status\ndata: {"phase":"interpreting"}\n\n')
+    })
+    openServers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') throw new Error('expected numeric port')
+
+    const ac = new AbortController()
+    const res = await fetch(`http://127.0.0.1:${addr.port}/stream`, { signal: ac.signal })
+    const reader = res.body!.getReader()
+    await reader.read()
+
+    const closeLlm = vi.fn().mockResolvedValue(undefined)
+    let exitCode: number | null = null
+    const startedAt = Date.now()
+    const handler = createShutdownHandler({
+      getServer: () => server,
+      closeStore: vi.fn().mockResolvedValue(undefined),
+      closeAuthoring: vi.fn().mockResolvedValue(undefined),
+      closeLlm,
+      log: fakeLogger(),
+      exit: (code) => {
+        exitCode = code
+      },
+      socketDrainMs: 50,
+      graceMs: 2_000,
+    })
+
+    await handler('SIGINT')
+    const elapsedMs = Date.now() - startedAt
+    ac.abort()
+
+    expect(exitCode).toBe(0)
+    expect(closeLlm).toHaveBeenCalledOnce()
+    // Without closeAllConnections(), server.close() would stall until graceMs (2000ms) and exit 1.
+    expect(elapsedMs).toBeLessThan(1_000)
+  })
+
+  it('lets a fast in-flight HTTP response complete intact within socketDrainMs', async () => {
+    let requestArrived!: () => void
+    const arrived = new Promise<void>((resolve) => {
+      requestArrived = resolve
+    })
+    let releaseResponse!: () => void
+    const release = new Promise<void>((resolve) => {
+      releaseResponse = resolve
+    })
+
+    const server = createServer((_req, res) => {
+      requestArrived()
+      void release.then(() => {
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true }))
+      })
+    })
+    openServers.push(server)
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const addr = server.address()
+    if (!addr || typeof addr === 'string') throw new Error('expected numeric port')
+
+    const responsePromise = fetch(`http://127.0.0.1:${addr.port}/refine`)
+    await arrived
+
+    let exitCode: number | null = null
+    const handler = createShutdownHandler({
+      getServer: () => server,
+      closeStore: vi.fn().mockResolvedValue(undefined),
+      closeAuthoring: vi.fn().mockResolvedValue(undefined),
+      log: fakeLogger(),
+      exit: (code) => {
+        exitCode = code
+      },
+      socketDrainMs: 150,
+      graceMs: 2_000,
+    })
+
+    const shutdownDone = handler('SIGTERM')
+    releaseResponse()
+
+    const res = await responsePromise
+    expect(res.status).toBe(200)
+    await expect(res.json()).resolves.toEqual({ ok: true })
+    await shutdownDone
+    expect(exitCode).toBe(0)
+  })
+})
+
+describe('registerShutdownSignals', () => {
+  it('binds SIGINT, SIGTERM, and SIGBREAK with on() so a second signal reaches escalation', async () => {
+    const target = new EventEmitter()
+    const exit = vi.fn()
+    const handler = createShutdownHandler({
+      getServer: () => null,
+      closeStore: () => new Promise<void>(() => {}),
+      closeAuthoring: vi.fn().mockResolvedValue(undefined),
+      log: fakeLogger(),
+      exit: exit as unknown as (code: number) => void,
+      graceMs: 60_000,
+    })
+
+    registerShutdownSignals(target as unknown as Pick<NodeJS.Process, 'on'>, handler)
+
+    for (const sig of SHUTDOWN_SIGNALS) {
+      expect(target.listenerCount(sig)).toBe(1)
+    }
+
+    target.emit('SIGINT')
+    expect(exit).not.toHaveBeenCalled()
+    // Second SIGINT must still reach `handler` (fails if bound with `process.once`).
+    target.emit('SIGINT')
+    expect(exit).toHaveBeenCalledWith(1)
+  })
+
+  it('invokes shutdown on SIGBREAK for Windows console break events', async () => {
+    const target = new EventEmitter()
+    const shutdown = vi.fn().mockResolvedValue(undefined)
+
+    registerShutdownSignals(target as unknown as Pick<NodeJS.Process, 'on'>, shutdown)
+    target.emit('SIGBREAK')
+
+    expect(shutdown).toHaveBeenCalledWith('SIGBREAK')
   })
 })
 

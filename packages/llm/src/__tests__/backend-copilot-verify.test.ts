@@ -21,6 +21,9 @@ vi.mock('../agent/copilot-client.js', () => ({
     h.calls.push(`verifyModelListed:${model}`)
     if (!h.listed) throw new AgentError(`Copilot does not list the model '${model}'`)
   }),
+  closeCopilotClient: vi.fn(async () => {
+    h.calls.push('closeCopilotClient')
+  }),
 }))
 vi.mock('../agent/copilot-agent.js', () => ({
   getPersistentSession: vi.fn(async () => {
@@ -30,6 +33,9 @@ vi.mock('../agent/copilot-agent.js', () => ({
     h.calls.push('primeCacheInBackground')
   }),
   runCopilotAgent: vi.fn(),
+  closeCopilotPool: vi.fn(() => {
+    h.calls.push('closeCopilotPool')
+  }),
 }))
 vi.mock('@ontology-search/core/config', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@ontology-search/core/config')>()),
@@ -37,6 +43,7 @@ vi.mock('@ontology-search/core/config', async (importOriginal) => ({
 }))
 
 import { getAgentBackend } from '../backend.js'
+import { closeLlmBackend } from '../index.js'
 
 beforeEach(() => {
   h.calls = []
@@ -57,5 +64,12 @@ describe('copilot backend verify()', () => {
     h.listed = false
     await expect(getAgentBackend().verify()).rejects.toBeInstanceOf(AgentError)
     expect(h.calls).toEqual(['verifyModelListed:configured-model'])
+  })
+})
+
+describe('copilot backend close() & closeLlmBackend()', () => {
+  it('stops the session pool before closing the Copilot client', async () => {
+    await closeLlmBackend()
+    expect(h.calls).toEqual(['closeCopilotPool', 'closeCopilotClient'])
   })
 })

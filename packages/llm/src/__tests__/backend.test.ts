@@ -12,6 +12,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { getAgentBackend } from '../backend.js'
+import { closeLlmBackend } from '../index.js'
 
 const { resetConfig } = await import('@ontology-search/core/config')
 
@@ -98,6 +99,17 @@ describe('getAgentBackend', () => {
     for (const provider of AI_PROVIDERS) {
       useProvider(provider)
       expect(getAgentBackend().id, `no backend for ${provider}`).toBeTruthy()
+    }
+  })
+
+  it('exposes close() on stateful backends and makes closeLlmBackend() a safe no-op for stateless ones', async () => {
+    useProvider('copilot')
+    expect(getAgentBackend().close).toBeTypeOf('function')
+
+    for (const provider of ['ollama', 'openai', 'claude-code']) {
+      useProvider(provider)
+      expect(getAgentBackend().close).toBeUndefined()
+      await expect(closeLlmBackend()).resolves.toBeUndefined()
     }
   })
 })
