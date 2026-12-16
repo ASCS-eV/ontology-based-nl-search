@@ -14,11 +14,23 @@
 import { getConfig } from '@ontology-search/core/config'
 import { getInitializedStore, warmupRetrievalIndex } from '@ontology-search/search'
 
+import { closeCopilotPool } from './agent/copilot-agent.js'
+import { closeCopilotClient } from './agent/copilot-client.js'
 import { warmupAgentPrompt } from './agent/index.js'
 import { getAgentBackend } from './backend.js'
 import { providerContextFromConfig, withProviderErrorTranslation } from './provider-errors.js'
 
 export { warmupAgentPrompt }
+
+/**
+ * Release any long-lived LLM provider subprocesses (currently the shared
+ * Copilot SDK runtime and its pre-warmed session pool). Safe no-op for
+ * stateless HTTP providers or when no client was started.
+ */
+export async function closeLlmBackend(): Promise<void> {
+  closeCopilotPool()
+  await closeCopilotClient()
+}
 import type { LlmStructuredResponse } from '@ontology-search/search/types'
 
 // Re-export the SHACL slot-validation helpers so the api app can use the

@@ -42,9 +42,15 @@ describe('createShutdownHandler', () => {
     vi.useRealTimers()
   })
 
-  it('closes the server, then the store, then exits 0 — in that order', async () => {
+  it('closes active connections, server, store, authoring, and LLM backend in order', async () => {
     const order: string[] = []
-    const server = fakeServer()
+    const server = fakeServer() as ServerType & {
+      closed: boolean
+      closeIdleConnections: () => void
+      closeAllConnections: () => void
+    }
+    server.closeIdleConnections = () => order.push('idle')
+    server.closeAllConnections = () => order.push('all')
     const exit = vi.fn()
     const handler = createShutdownHandler({
       getServer: () => server,
@@ -53,6 +59,9 @@ describe('createShutdownHandler', () => {
       }),
       closeAuthoring: vi.fn().mockImplementation(async () => {
         order.push('authoring')
+      }),
+      closeLlm: vi.fn().mockImplementation(async () => {
+        order.push('llm')
       }),
       log: fakeLogger(),
       exit: exit as unknown as (code: number) => void,
@@ -67,7 +76,7 @@ describe('createShutdownHandler', () => {
 
     await handler('SIGTERM')
 
-    expect(order).toEqual(['server', 'store', 'authoring'])
+    expect(order).toEqual(['idle', 'server', 'all', 'store', 'authoring', 'llm'])
     expect(server.closed).toBe(true)
     expect(exit).toHaveBeenCalledWith(0)
   })

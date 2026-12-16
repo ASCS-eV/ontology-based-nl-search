@@ -108,6 +108,8 @@ const readyPool: CopilotSession[] = []
 const POOL_SIZE = 3
 /** Prevents concurrent replenishment storms. */
 let replenishing = false
+/** Set during shutdown so background replenishment never restarts the Copilot client. */
+let poolClosed = false
 
 /**
  * Ceiling for a single LLM turn, passed explicitly to `session.sendAndWait`
@@ -156,7 +158,7 @@ async function createSession(prompt: string): Promise<CopilotSession> {
  * tail rides in the request message.
  */
 async function replenishPool(): Promise<void> {
-  if (replenishing) return
+  if (replenishing || poolClosed) return
   replenishing = true
   try {
     const needed = POOL_SIZE - readyPool.length
@@ -164,13 +166,21 @@ async function replenishPool(): Promise<void> {
     const sessions = await Promise.all(
       Array.from({ length: needed }, () => createSession(getStaticCore()))
     )
-    readyPool.push(...sessions)
+    if (!poolClosed) {
+      readyPool.push(...sessions)
+    }
   } catch {
     // intentional: pool creation may fail (network issues, proxy down).
     // Requests will create sessions inline as fallback.
   } finally {
     replenishing = false
   }
+}
+
+/** Stop pool replenishment and drop cached sessions during process shutdown. */
+export function closeCopilotPool(): void {
+  poolClosed = true
+  readyPool.length = 0
 }
 
 /**

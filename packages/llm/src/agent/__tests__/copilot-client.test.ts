@@ -4,7 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   starts: 0,
+  stops: 0,
+  forceStops: 0,
   startError: null as Error | null,
+  stopImpl: null as (() => Promise<Error[]>) | null,
   status: { version: '1.0.85', protocolVersion: 3 },
   listModels: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
@@ -15,6 +18,13 @@ vi.mock('@github/copilot-sdk', () => ({
     async start(): Promise<void> {
       h.starts++
       if (h.startError) throw h.startError
+    }
+    async stop(): Promise<Error[]> {
+      h.stops++
+      return h.stopImpl ? h.stopImpl() : []
+    }
+    async forceStop(): Promise<void> {
+      h.forceStops++
     }
     async getStatus() {
       return h.status
@@ -28,6 +38,7 @@ vi.mock('@ontology-search/core/config', () => ({ getConfig: () => ({}) }))
 vi.mock('@ontology-search/core/logging', () => ({ createComponentLogger: () => h.log }))
 
 import {
+  closeCopilotClient,
   getCopilotClient,
   reportRuntime,
   resetCopilotClientForTests,
@@ -55,7 +66,10 @@ const MODELS = [
 
 beforeEach(() => {
   h.starts = 0
+  h.stops = 0
+  h.forceStops = 0
   h.startError = null
+  h.stopImpl = null
   h.status = { version: TESTED_RUNTIME_VERSION, protocolVersion: 3 }
   h.listModels.mockReset()
   Object.values(h.log).forEach((fn) => fn.mockReset())
@@ -83,6 +97,32 @@ describe('getCopilotClient', () => {
       'Copilot runtime started',
       expect.objectContaining({ runtimeVersion: TESTED_RUNTIME_VERSION, protocolVersion: 3 })
     )
+  })
+})
+
+describe('closeCopilotClient', () => {
+  it('is a no-op when no client was started', async () => {
+    await closeCopilotClient()
+    expect(h.stops).toBe(0)
+    expect(h.forceStops).toBe(0)
+  })
+
+  it('stops a started client gracefully and clears the singleton', async () => {
+    await getCopilotClient()
+    await closeCopilotClient()
+    expect(h.stops).toBe(1)
+    expect(h.forceStops).toBe(0)
+
+    await getCopilotClient()
+    expect(h.starts).toBe(2)
+  })
+
+  it('escalates to forceStop when graceful stop times out', async () => {
+    h.stopImpl = () => new Promise<Error[]>(() => {})
+    await getCopilotClient()
+    await closeCopilotClient(20)
+    expect(h.stops).toBe(1)
+    expect(h.forceStops).toBe(1)
   })
 })
 

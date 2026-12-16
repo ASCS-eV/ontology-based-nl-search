@@ -4,8 +4,10 @@
  * (Oxigraph WASM + SHACL validator + Copilot SDK subprocess ≈ 4–5 GB)
  * then delegates to turbo.
  */
-import { execSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
+import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import readline from 'node:readline'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 import {
@@ -157,6 +159,127 @@ export function preflightOntology({
   )
 }
 
+const ROOT_DIR = dirname(SCRIPTS_DIR)
+
+/** Terminate an entire child process tree by exact PID. */
+export function killProcessTree(
+  pid,
+  { force = false, platform = process.platform, exec = execFileSync, kill = process.kill } = {}
+) {
+  if (!pid) return
+  try {
+    if (platform === 'win32') {
+      const args = ['/PID', String(pid), '/T']
+      if (force) args.push('/F')
+      exec('taskkill', args, { stdio: 'ignore' })
+    } else {
+      kill(-pid, force ? 'SIGKILL' : 'SIGTERM')
+    }
+  } catch {
+    // Process already exited.
+  }
+}
+
+/**
+ * Spawn `turbo run dev` asynchronously (no `execSync` blocking Node's signal
+ * loop, no `cmd.exe` wrapper on Windows) and tear down its entire child process
+ * tree on `SIGINT` / `SIGTERM` / `SIGBREAK`.
+ */
+export function launchTurboDev({
+  concurrency = 20,
+  platform = process.platform,
+  env = process.env,
+  spawnFn = spawn,
+  killTree = killProcessTree,
+  cleanPorts = () => {
+    try {
+      execFileSync(process.execPath, [join(SCRIPTS_DIR, 'clean-ports.mjs')], {
+        cwd: ROOT_DIR,
+        stdio: 'ignore',
+      })
+    } catch {
+      // Non-fatal best-effort cleanup.
+    }
+  },
+  proc = process,
+  graceMs = 1500,
+  turboBin = join(ROOT_DIR, 'node_modules', 'turbo', 'bin', 'turbo'),
+  hasTurboBin = existsSync(join(ROOT_DIR, 'node_modules', 'turbo', 'bin', 'turbo')),
+} = {}) {
+  const isWin = platform === 'win32'
+  const cmd = hasTurboBin ? proc.execPath : 'turbo'
+  const args = hasTurboBin
+    ? [turboBin, 'run', 'dev', `--concurrency=${concurrency}`]
+    : ['run', 'dev', `--concurrency=${concurrency}`]
+
+  const child = spawnFn(cmd, args, {
+    cwd: ROOT_DIR,
+    stdio: ['ignore', 'inherit', 'inherit'],
+    shell: !hasTurboBin && isWin,
+    detached: !isWin,
+    env,
+  })
+
+  let shuttingDown = false
+  let rl = null
+
+  function shutdown() {
+    if (shuttingDown) {
+      killTree(child.pid, { force: true, platform })
+      cleanPorts()
+      proc.exit(1)
+      return
+    }
+    shuttingDown = true
+    rl?.close()
+
+    if (isWin) {
+      // On Windows, SIGTERM does not reach nested `tsx`/`vite`/`node` grandchildren;
+      // tear down the spawned process tree directly by PID and release dev ports.
+      killTree(child.pid, { force: true, platform })
+      cleanPorts()
+      proc.exit(0)
+      return
+    }
+
+    killTree(child.pid, { force: false, platform })
+    const timer = setTimeout(() => {
+      killTree(child.pid, { force: true, platform })
+      cleanPorts()
+      proc.exit(0)
+    }, graceMs)
+    timer.unref?.()
+
+    const finish = () => {
+      clearTimeout(timer)
+      proc.exit(0)
+    }
+    if (child.exitCode !== null) {
+      finish()
+    } else {
+      child.once('exit', finish)
+    }
+  }
+
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGBREAK']) {
+    proc.on(sig, () => shutdown())
+  }
+
+  if (isWin && proc.stdin?.isTTY) {
+    rl = readline.createInterface({ input: proc.stdin, output: proc.stdout })
+    rl.on('SIGINT', () => shutdown())
+  }
+
+  child.on('exit', (code) => {
+    if (!shuttingDown) {
+      rl?.close()
+      proc.exit(code ?? 0)
+    }
+  })
+
+  return { child, shutdown }
+}
+
 // ── CLI ──────────────────────────────────────────────────────────────────────
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   // Environment first: the ontology preflight and the dev servers both read
@@ -178,12 +301,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   // only needs to exceed the number of packages with a `dev` task.
   const DEV_CONCURRENCY = 20
 
-  try {
-    execSync(`turbo run dev --concurrency=${DEV_CONCURRENCY}`, {
-      stdio: 'inherit',
-      env: process.env,
-    })
-  } catch {
-    process.exit(1)
-  }
+  launchTurboDev({ concurrency: DEV_CONCURRENCY })
 }

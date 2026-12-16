@@ -8,9 +8,10 @@
  * dependency seams, with no network and no real cache touched.
  */
 import assert from 'node:assert/strict'
+import { EventEmitter } from 'node:events'
 import { test } from 'node:test'
 
-import { preflightEnvFile, preflightOntology } from './dev.mjs'
+import { killProcessTree, launchTurboDev, preflightEnvFile, preflightOntology } from './dev.mjs'
 
 const PIN = { package: 'demo-ontology', version: '1.2.3' }
 
@@ -144,4 +145,65 @@ test('preflight skips (does not throw) when the pin cannot be read', () => {
   })
   assert.equal(fetched, false)
   assert.match(err.text, /Skipping ontology preflight: pin not found/)
+})
+
+test('killProcessTree invokes taskkill /T /F on Windows and negative-PID kill on POSIX', () => {
+  const execCalls = []
+  killProcessTree(4242, {
+    force: true,
+    platform: 'win32',
+    exec: (cmd, args) => execCalls.push([cmd, args]),
+  })
+  assert.deepEqual(execCalls, [['taskkill', ['/PID', '4242', '/T', '/F']]])
+
+  const killCalls = []
+  killProcessTree(4242, {
+    force: false,
+    platform: 'linux',
+    kill: (pid, sig) => killCalls.push([pid, sig]),
+  })
+  assert.deepEqual(killCalls, [[-4242, 'SIGTERM']])
+})
+
+test('launchTurboDev tears down the child process tree and cleans ports on SIGINT (win32)', () => {
+  const child = Object.assign(new EventEmitter(), { pid: 9001, exitCode: null })
+  const proc = Object.assign(new EventEmitter(), {
+    execPath: '/usr/bin/node',
+    stdin: { isTTY: false },
+    stdout: process.stdout,
+    exitedWith: null,
+    exit(code) {
+      this.exitedWith = code
+    },
+  })
+  const killed = []
+  let cleaned = 0
+  const spawned = []
+
+  launchTurboDev({
+    concurrency: 20,
+    platform: 'win32',
+    hasTurboBin: true,
+    turboBin: '/repo/node_modules/turbo/bin/turbo',
+    spawnFn: (cmd, args, opts) => {
+      spawned.push({ cmd, args, opts })
+      return child
+    },
+    killTree: (pid, opts) => killed.push({ pid, ...opts }),
+    cleanPorts: () => {
+      cleaned++
+    },
+    proc,
+  })
+
+  assert.equal(spawned[0].cmd, '/usr/bin/node')
+  assert.equal(spawned[0].opts.shell, false)
+  proc.emit('SIGINT')
+  assert.deepEqual(killed, [{ pid: 9001, force: true, platform: 'win32' }])
+  assert.equal(cleaned, 1)
+  assert.equal(proc.exitedWith, 0)
+
+  // Second signal escalates immediately to non-zero exit.
+  proc.emit('SIGINT')
+  assert.equal(proc.exitedWith, 1)
 })

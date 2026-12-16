@@ -30,6 +30,8 @@ export interface ShutdownDeps {
   closeStore: () => Promise<void>
   /** Release the in-process authoring engine (drops the WASM module refs). */
   closeAuthoring: () => Promise<void>
+  /** Release any long-lived LLM backend subprocess (e.g. Copilot SDK runtime). */
+  closeLlm?: () => Promise<void>
   log: ShutdownLogger
   /** Process exit — injectable so tests don't kill the runner. */
   exit: (code: number) => void
@@ -110,10 +112,20 @@ export function createShutdownHandler(deps: ShutdownDeps): (signal: string) => P
     try {
       const server = deps.getServer()
       if (server) {
-        await new Promise<void>((resolve) => server.close(() => resolve()))
+        const closable = server as ServerType & {
+          closeIdleConnections?: () => void
+          closeAllConnections?: () => void
+        }
+        closable.closeIdleConnections?.()
+        const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+        // Open SSE streams (`/search/stream`) and HTTP keep-alive sockets keep
+        // `server.close()` waiting until the watchdog fires unless closed explicitly.
+        closable.closeAllConnections?.()
+        await closed
       }
       await deps.closeStore()
       await deps.closeAuthoring()
+      await deps.closeLlm?.()
       clearTimeout(watchdog)
       deps.log.info('Shutdown complete', { signal })
       deps.exit(0)
