@@ -6,6 +6,7 @@ import { getConfig } from '@ontology-search/core/config'
 import { ConfigError } from '@ontology-search/core/errors'
 import { createComponentLogger } from '@ontology-search/core/logging'
 import { configureHttpProxyFromEnv } from '@ontology-search/core/net/proxy'
+import { closeLlmBackend } from '@ontology-search/llm'
 import { closeSparqlStore } from '@ontology-search/sparql'
 
 import { createListenErrorHandler, createShutdownHandler } from './lifecycle.js'
@@ -90,11 +91,15 @@ const shutdown = createShutdownHandler({
   getServer: () => server,
   closeStore: closeSparqlStore,
   closeAuthoring: closeAuthoringBackend,
+  closeLlm: closeLlmBackend,
   log,
   exit: (code) => process.exit(code),
 })
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void shutdown(signal))
+// Use `process.on` (not `once`) so a second Ctrl+C reaches `shutdown()`'s
+// double-signal escalation instead of bypassing it, and include `SIGBREAK`
+// for Windows Ctrl+Break / console close events.
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGBREAK'] as const) {
+  process.on(signal, () => void shutdown(signal))
 }
 
 log.info('Ontology Search API starting', { port })

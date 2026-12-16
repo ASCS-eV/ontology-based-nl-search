@@ -184,6 +184,46 @@ export async function verifyModelListed(model: string | undefined): Promise<void
   )
 }
 
+/**
+ * Stop the shared Copilot SDK runtime subprocess if one was started.
+ *
+ * Races graceful `client.stop()` against `timeoutMs` and escalates to
+ * `client.forceStop()` if it stalls, matching `@github/copilot-sdk`'s
+ * recommended teardown pattern. No-op when Copilot was never started.
+ */
+export async function closeCopilotClient(timeoutMs = 2_000): Promise<void> {
+  const pending = clientPromise
+  clientPromise = null
+  warned.clear()
+  if (!pending) return
+
+  let client: CopilotClient
+  try {
+    client = await pending
+  } catch {
+    return
+  }
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    await Promise.race([
+      client.stop(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Copilot client stop timed out')), timeoutMs)
+        timer.unref?.()
+      }),
+    ])
+  } catch {
+    try {
+      await client.forceStop()
+    } catch {
+      // intentional: best-effort cleanup during process shutdown
+    }
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
 /** Test seam: forget the shared client and everything cached about it. */
 export function resetCopilotClientForTests(): void {
   clientPromise = null
