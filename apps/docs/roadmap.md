@@ -1,61 +1,46 @@
 # Roadmap
 
-## Completed ✅
+Status as of **v2.0.0** (December 2026). Open items are tracked as GitHub issues.
 
-| Feature                             | Description                                                                                                                                                        |
-| ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **NL → SPARQL pipeline**            | Full natural language to SPARQL query pipeline                                                                                                                     |
-| **Unified ontology store**          | OWL + SHACL loaded directly, no manual SKOS layer                                                                                                                  |
-| **Auto-generated LLM prompt**       | System prompt built from raw SHACL Turtle                                                                                                                          |
-| **Post-LLM slot validation**        | Fuzzy + tokenised matching, domain correction, confidence recomputation                                                                                            |
-| **Streaming SSE responses**         | Progressive UI updates as each pipeline phase completes                                                                                                            |
-| **Query refinement UI**             | Users can edit filters directly and re-execute                                                                                                                     |
-| **Data-driven cross-references**    | Reference signatures discovered by BFS over typed instances at warmup                                                                                              |
-| **Multi-reference + nested chains** | `references` is a list of AND-combined JOINs; entries nest to express `scenario → trace → map`; the compiler emits path-suffix vars and a breadcrumb per reference |
-| **Flattened slot shape**            | Country / region / city / license route through `filters` like any other leaf                                                                                      |
-| **Traceability — predicate chain**  | `compileSlotsWithTrace` binds intermediate JOIN vars; per-row, per-reference breadcrumb UI                                                                         |
-| **Lineage explorer**                | `/traceability?asset=<iri>` walks outgoing references multi-hop; deduped distinct-asset tree UI                                                                    |
-| **Metadata facets**                 | `/metadata/asset` (per-asset snapshot) and `/metadata/aggregate` (per-domain distribution)                                                                         |
-| **Multi-provider LLM**              | 5 providers via Vercel AI SDK (OpenAI, Anthropic, claude-cli, vibe-cli, Ollama) + Copilot                                                                          |
-| **LLM tuning surface**              | `LLM_TEMPERATURE`, `LLM_THINKING`, `LLM_MAX_AGENT_STEPS` as typed env knobs                                                                                        |
-| **Honest gap reporting**            | Dropped cross-reference slots and SHACL-rejected values surface explanatory gaps                                                                                   |
-| **Forced tool choice**              | `toolChoice` targets `submit_slots` by name — 1-step structured output across providers                                                                            |
-| **Multi-domain architecture**       | All discovered asset classes joined by SHACL-discovered cross-references                                                                                           |
-| **Monorepo**                        | pnpm workspaces + Turborepo orchestration                                                                                                                          |
-| **Hono API**                        | Lightweight HTTP server (port 3003)                                                                                                                                |
-| **Vite + React frontend**           | TanStack Router, modern React patterns                                                                                                                             |
-| **VitePress docs**                  | Full-screen slide presentations + reference docs                                                                                                                   |
-| **API authentication**              | Optional `API_KEY` gate (all routes except `/health`); production fails fast unless a key is set or `API_ALLOW_UNAUTHENTICATED=true`                               |
-| **CI/CD**                           | GitHub Actions with typecheck + lint + test + E2E; manual `Release` workflow (git-cliff changelog → GitHub Release)                                                |
+## Shipped (through v2.0.0) ✅
 
-## In Progress 🔄
+| Feature                                      | Description                                                                                                                                                       |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **NL → SPARQL search pipeline**              | Ontology-agnostic slot filling (`submit_slots` + 4 read-only lookups), SHACL validation, deterministic SPARQL compilation, SSE streaming, and IR-based refine     |
+| **Per-query SHACL retrieval (`TermIndex`)**  | Static cacheable prompt core paired with bounded per-query SHACL fragment retrieval                                                                               |
+| **Per-path slot keys & domain scopes**       | Disambiguated multi-route property keys (ADR 0009), explicit domain selection and vocabulary-content search (ADR 0010), array `@context`, live reference probing  |
+| **GraphQL IR & standalone LSP server**       | Discovered GraphQL schema, bidirectional slot ↔ GraphQL translation, in-browser CodeMirror autocomplete, and `@ontology-search/lsp-server`                        |
+| **SHACL-derived traceability & facets**      | Reference signatures derived from SHACL shapes, per-row predicate-chain breadcrumbs, multi-hop `/traceability` lineage, `/metadata/{asset,aggregate}` facets      |
+| **NL → OpenSCENARIO `.xosc` authoring**      | Structured `AuthoringIR`, semantic + WASM structural (OpenSCENARIO 1.3) + residual gates, ASAM QC-framework (`.xqar`/bundle UIDs), provenance & lowering defaults |
+| **Live in-browser scenario preview**         | `@ontology-search/scenario-viewer-wasm` (esmini WASM) rendering the authored `.xosc` and bound OpenDRIVE `.xodr` road directly in the web UI                      |
+| **Multi-provider LLM backends**              | 5 providers via Vercel AI SDK (OpenAI, Anthropic, `claude-cli`, `vibe-cli`, Ollama), GitHub Copilot SDK, and headless `claude-code`                               |
+| **Pinned ontology distribution (OMB 0.5.0)** | Checksummed `.ontology/` cache via `ontology-package.json`, external ontology support, and `ontology-sources.json` domain whitelist/blacklist                     |
+| **Evaluation & quality gates**               | Retrieval, authoring, and local model eval harnesses; per-package coverage floors; layer-boundary, repo-policy, and normative citation gates; Playwright E2E      |
+| **Operations & graceful lifecycle**          | Optional `API_KEY` auth, outbound HTTP proxy support, opt-in gap log, bounded HTTP/SSE + LLM + dev-tree shutdown, manual `Release` workflow (`git-cliff`)         |
 
-| Feature                | Description                                                 |
-| ---------------------- | ----------------------------------------------------------- |
-| **E2E test expansion** | Comprehensive search query test suite (Playwright)          |
-| **Concept document**   | PDF ≥ 5 pages capturing the traceability concept end-to-end |
+## Planned / Open Issues 📋
 
-## Planned 📋
-
-| Feature                       | Description                                                                                 |
-| ----------------------------- | ------------------------------------------------------------------------------------------- |
-| **Quality-metadata UI**       | API surface is complete; dedicated UI deferred until the concept doc shapes what to surface |
-| **Additional domain data**    | Vehicle models, simulated sensors                                                           |
-| **Federated SPARQL**          | Cross-endpoint queries across the ENVITED-X Data Space                                      |
-| **OpenAPI specification**     | Formal API documentation                                                                    |
-| **Conversational refinement** | Multi-turn dialogue for iterative query building                                            |
-| **Performance benchmarks**    | Latency profiling and optimization targets                                                  |
-| **Deployment automation**     | Container builds, staging, production pipelines                                             |
+| Feature                                               | Tracking                                                                                                                                       |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| **SHACL `sh:and` traversal in path discovery**        | [#281](https://github.com/ASCS-eV/ontology-based-nl-search/issues/281)                                                                         |
+| **Authoring road-requirement verification & catalog** | [#231](https://github.com/ASCS-eV/ontology-based-nl-search/issues/231), [#236](https://github.com/ASCS-eV/ontology-based-nl-search/issues/236) |
+| **Headless esmini simulation-only residual checks**   | [#235](https://github.com/ASCS-eV/ontology-based-nl-search/issues/235)                                                                         |
+| **Conversational scene editing & IR diffs**           | [#237](https://github.com/ASCS-eV/ontology-based-nl-search/issues/237)                                                                         |
+| **Validated scene-IR exemplar retrieval**             | [#238](https://github.com/ASCS-eV/ontology-based-nl-search/issues/238)                                                                         |
+| **Scenario variation (`ParameterValueDistribution`)** | [#239](https://github.com/ASCS-eV/ontology-based-nl-search/issues/239)                                                                         |
+| **Speech input (transcribed before the model)**       | [#240](https://github.com/ASCS-eV/ontology-based-nl-search/issues/240)                                                                         |
+| **Ontology-derived rules in C++ `IScenarioChecker`**  | [#182](https://github.com/ASCS-eV/ontology-based-nl-search/issues/182)                                                                         |
 
 ## Architecture Decisions
 
-| Decision                   | Rationale                                                                |
-| -------------------------- | ------------------------------------------------------------------------ |
-| Eliminated SKOS layer      | Redundant — `sh:in` already defines vocabulary; LLM handles synonyms     |
-| Single `submit_slots` tool | Constrains LLM to valid structured output                                |
-| Post-LLM validation        | Defense-in-depth — catches LLM mistakes before SPARQL compilation        |
-| Oxigraph in-process        | Zero-infrastructure development; swap to remote endpoint in production   |
-| Auto-generated prompt      | Vocabulary changes propagate automatically, no manual prompt maintenance |
+| Decision                                     | Rationale                                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Direct OWL + SHACL discovery                 | Eliminates manual vocabulary maintenance; schema changes propagate automatically                              |
+| Forced `submit_slots` / `submit_scene` tools | Constrains the LLM to structured IR output — never writes SPARQL or `.xosc` XML                               |
+| Deterministic compilers & lowering           | Guarantees identical output for identical IR and prevents prompt injection from reaching queries or artifacts |
+| Post-LLM SHACL & WASM gates                  | Defense-in-depth — catches hallucinations and reports honest rule-attributed gaps                             |
+| Oxigraph worker in-process                   | Zero-infrastructure local development; swap to remote SPARQL 1.1 endpoint in production                       |
+| Per-query SHACL retrieval                    | Scales to large multi-domain ontologies without overflowing LLM context windows                               |
 
 ---
 

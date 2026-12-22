@@ -8,7 +8,7 @@ its engine embeds, and the ASAM Quality Checker rule bundles its gates cite.
 | 0       | [#171](https://github.com/ASCS-eV/ontology-based-nl-search/issues/171) — rule identities must resolve; gate against UID drift      | done  |
 | 1       | [#172](https://github.com/ASCS-eV/ontology-based-nl-search/issues/172) — register the checkers compiled into the WASM engine       | done  |
 | 2.1     | [#173](https://github.com/ASCS-eV/ontology-based-nl-search/issues/173) — the lowering reports what it cannot express               | done  |
-| 2.2     | [#183](https://github.com/ASCS-eV/ontology-based-nl-search/issues/183) — archetype width (maneuvers, entity triggers, `stopTime`)  | open  |
+| 2.2     | [#183](https://github.com/ASCS-eV/ontology-based-nl-search/issues/183) — archetype width (maneuvers, entity triggers, `stopTime`)  | done  |
 | 3.1–3.3 | [#174](https://github.com/ASCS-eV/ontology-based-nl-search/issues/174) — qc-framework interop (`.xqar`, manifest, run the bundles) | done  |
 | 3.4     | [#182](https://github.com/ASCS-eV/ontology-based-nl-search/issues/182) — ontology-derived rules into the C++ checker               | open  |
 | 4       | [#175](https://github.com/ASCS-eV/ontology-based-nl-search/issues/175) — upstream contributions                                    | done  |
@@ -57,7 +57,7 @@ Every external identity this plan relies on, and the pin it is read from:
 
 | Source                                | Reference                                                                                                                                                              |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| ASAM OpenSCENARIO XML 1.3.0           | `.ontology/imports/OpenScenario/OpenSCENARIO.xsd` — from the distribution pinned by version + sha256 in `ontology-package.json` — `[OSC-XSD]`                          |
+| ASAM OpenSCENARIO XML 1.3.0           | `.ontology/imports/openscenario/schema/OpenSCENARIO.xsd` — from the distribution pinned by version + sha256 in `ontology-package.json` — `[OSC-XSD]`                   |
 | RA Consulting `openscenario.api.test` | Apache-2.0; pinned submodule `submodules/openscenario-api`, upstream base `292d0be`. Range rules from `RangeCheckerRulesV1_3.cpp` — `[OSC-RCR]`                        |
 | ASAM Quality Checker Framework        | `asam-ev/qc-framework` (MPL-2.0) — the rule-UID grammar (`doc/manual/file_formats.md`) and the `.xqar` result schema (`doc/schema/xqar_result_format.xsd`) — `[QC-FW]` |
 | `qc-openscenarioxml` bundle           | `asam-ev/qc-openscenarioxml`, pinned + checksummed in `packages/authoring-gate/qc-bundles/qc-openscenarioxml.bundle.json` — `[QC-XOSC]`                                |

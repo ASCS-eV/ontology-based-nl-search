@@ -1,29 +1,13 @@
 #!/usr/bin/env node
 /**
- * First-run smoke: what a clean machine actually gets.
- *
- * The setup preflights are unit-tested individually, but the property that
- * matters is end-to-end and was never asserted anywhere: a developer who has
- * just cloned the repo, installed, and started the API — with no `.env.local`
- * and no LLM provider running — must get a server that starts, says what is
- * unavailable, and answers a search with the reason rather than a shrug.
- *
- * Every check below corresponds to a failure that reached a real developer:
- *
- *   1. The server starts at all. It used to refuse, because the built-in
- *      provider default demanded an API key that no document mentioned.
- *   2. `/health` reports ready, and names the unavailable provider. A provider
- *      failure must not read as unready — anything waiting for readiness (an
- *      orchestrator, Playwright) would wait forever.
- *   3. Routes that do not need a provider still answer.
- *   4. A search fails with the setting to change and the command to run, not
- *      with "Search failed".
- *
- * Run against the BUILT server (`dist`), the same artifact `pnpm start` runs.
+ * End-to-end first-run smoke against the built API (`dist`): verifies that a
+ * clean checkout with no `.env.local` and no running LLM provider starts up,
+ * reports ready on `/health` with the unavailable provider as a warning,
+ * answers non-LLM routes (`/stats`), and surfaces an actionable setup hint on
+ * `/search/stream`.
  *
  * Usage:
- *   node scripts/first-run-smoke.mjs                  # skips if this checkout
- *                                                     # has a .env.local
+ *   node scripts/first-run-smoke.mjs                  # skips if .env.local exists
  *   node scripts/first-run-smoke.mjs --require-clean  # CI: fail instead of skip
  */
 import { spawn } from 'node:child_process'

@@ -22,13 +22,13 @@
  */
 import { LruCache } from '@ontology-search/core/cache/lru'
 import { getConfig } from '@ontology-search/core/config'
+import { extractLocalName } from '@ontology-search/core/rdf/iri'
 import datasetFactory from '@rdfjs/dataset'
 import SHACLValidator from 'rdf-validate-shacl'
 
 import {
   buildBatchCandidateDataset,
   buildCandidateDataset,
-  extractLocalName,
   makeCacheKey,
   toViolation,
 } from './shacl-validator-candidates.js'

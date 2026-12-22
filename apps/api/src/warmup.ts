@@ -113,7 +113,7 @@ export async function warmup(): Promise<WarmupResult> {
   const errors: string[] = []
   const warnings: string[] = []
 
-  // [1/8] Store init + property-path capability probe. Probe runs first
+  // [1/9] Store init + property-path capability probe. Probe runs first
   // so a store that silently drops arbitrary-length property paths fails
   // loudly at startup rather than returning zero rows for the queries that
   // use them (see `capability-probe.ts`).
@@ -127,7 +127,7 @@ export async function warmup(): Promise<WarmupResult> {
     errors
   )
 
-  // [2/8] Register every discovered namespace with the SPARQL policy so
+  // [2/9] Register every discovered namespace with the SPARQL policy so
   // compiled queries pass prefix validation regardless of the ontology.
   await runStep(
     2,
@@ -139,7 +139,7 @@ export async function warmup(): Promise<WarmupResult> {
     errors
   )
 
-  // [3/8] Pre-build the agent context (schema-only vocabulary + store
+  // [3/9] Pre-build the agent context (schema-only vocabulary + store
   // reference) into the agent's module-private cache so the first user
   // request sees a hot cache instead of paying the extraction cost inline.
   const vocabMs = await runStep(
@@ -149,7 +149,7 @@ export async function warmup(): Promise<WarmupResult> {
     errors
   )
 
-  // [4/8] Compiler vocabulary — property-path BFS + leaf-kind enrichment
+  // [4/9] Compiler vocabulary — property-path BFS + leaf-kind enrichment
   // + cross-reference chains + concept-expansion index. The single most
   // expensive cold-start step; its sub-phases log their own timings (see
   // `buildPropertyPaths`).
@@ -160,7 +160,7 @@ export async function warmup(): Promise<WarmupResult> {
     errors
   )
 
-  // [5/8] SHACL validator — parse every shape into an RDF/JS dataset for
+  // [5/9] SHACL validator — parse every shape into an RDF/JS dataset for
   // the slot-validation gate.
   const shaclMs = await runStep(
     5,
@@ -171,15 +171,15 @@ export async function warmup(): Promise<WarmupResult> {
     errors
   )
 
-  // [6/8] LLM provider access — credentials readable, endpoint reachable,
+  // [6/9] LLM provider access — credentials readable, endpoint reachable,
   // model served. A WARNING, not an error: see WarmupResult.warnings for why
   // an unavailable provider must not make the instance unready.
   const providerMs = await runStep(6, 'LLM provider access', verifyLlmProvider, warnings, 'warning')
 
-  // [7/8] LLM session caches — pre-built so the first query is instant.
+  // [7/9] LLM session caches — pre-built so the first query is instant.
   const sessionMs = await runStep(7, 'LLM session', warmupLlmSession, errors)
 
-  // [8/8] Authoring engine capability probe — assert the committed WASM engine
+  // [8/9] Authoring engine capability probe — assert the committed WASM engine
   // reports the pinned OpenSCENARIO/XSD versions, so a stale/wrong artifact
   // degrades /health at startup instead of authoring silently non-conformant
   // `.xosc`. Skipped (0 ms) when AUTHORING_MODE=null.

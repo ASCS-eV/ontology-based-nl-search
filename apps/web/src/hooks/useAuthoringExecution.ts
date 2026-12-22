@@ -17,7 +17,7 @@ import type {
   SceneGap,
 } from '../api-types'
 import { apiPost, apiPostStream, isAbortError } from '../lib/api-client'
-import { parseSSEBuffer } from '../lib/sse-parser'
+import { consumeSSEStream } from '../lib/sse-parser'
 
 export type AuthoringPhase = 'idle' | 'authoring' | 'repairing' | 'done'
 
@@ -96,68 +96,51 @@ export function useAuthoringExecution() {
         { signal: controller.signal }
       )
 
-      const reader = res.body?.getReader()
-      if (!reader) throw new Error('No response stream')
-
-      const decoder = new TextDecoder()
-      let buffer = ''
-      let pendingEvent = ''
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        buffer += decoder.decode(value, { stream: true })
-        const result = parseSSEBuffer(buffer, pendingEvent)
-        buffer = result.remainder
-        pendingEvent = result.pendingEvent
-
-        for (const { event, data } of result.events) {
-          switch (event) {
-            case SSE_EVENT.STATUS: {
-              const status = data as { phase: 'authoring' | 'repairing'; message: string }
-              setState((s) => ({ ...s, phase: status.phase, statusMessage: status.message }))
-              break
-            }
-            case SSE_EVENT.INTERPRETATION:
-              setState((s) => ({ ...s, interpretation: data as QueryInterpretation }))
-              break
-            case SSE_EVENT.VALIDATION: {
-              const v = data as AuthoringValidation
-              setState((s) => ({ ...s, trace: v.trace, gaps: v.gaps, valid: v.valid }))
-              break
-            }
-            case SSE_EVENT.SCENE:
-              setState((s) => ({ ...s, scene: data as AuthoringIR }))
-              break
-            case SSE_EVENT.XOSC:
-              setState((s) => ({ ...s, xosc: (data as { xosc: string }).xosc }))
-              break
-            case SSE_EVENT.GAPS:
-              setState((s) => ({ ...s, gaps: data as SceneGap[] }))
-              break
-            case SSE_EVENT.META: {
-              const meta = data as AuthoringMeta
-              setState((s) => ({
-                ...s,
-                valid: meta.valid,
-                attempts: meta.attempts,
-                reportedGaps: meta.reportedGaps,
-                trace: meta.trace,
-                assumptions: meta.assumptions,
-                loweringDefaults: meta.loweringDefaults,
-              }))
-              break
-            }
-            case SSE_EVENT.DONE:
-              setState((s) => ({ ...s, phase: 'done', statusMessage: null }))
-              break
-            case SSE_EVENT.ERROR:
-              setState((s) => ({ ...s, error: (data as { message: string }).message }))
-              break
+      await consumeSSEStream(res, ({ event, data }) => {
+        switch (event) {
+          case SSE_EVENT.STATUS: {
+            const status = data as { phase: 'authoring' | 'repairing'; message: string }
+            setState((s) => ({ ...s, phase: status.phase, statusMessage: status.message }))
+            break
           }
+          case SSE_EVENT.INTERPRETATION:
+            setState((s) => ({ ...s, interpretation: data as QueryInterpretation }))
+            break
+          case SSE_EVENT.VALIDATION: {
+            const v = data as AuthoringValidation
+            setState((s) => ({ ...s, trace: v.trace, gaps: v.gaps, valid: v.valid }))
+            break
+          }
+          case SSE_EVENT.SCENE:
+            setState((s) => ({ ...s, scene: data as AuthoringIR }))
+            break
+          case SSE_EVENT.XOSC:
+            setState((s) => ({ ...s, xosc: (data as { xosc: string }).xosc }))
+            break
+          case SSE_EVENT.GAPS:
+            setState((s) => ({ ...s, gaps: data as SceneGap[] }))
+            break
+          case SSE_EVENT.META: {
+            const meta = data as AuthoringMeta
+            setState((s) => ({
+              ...s,
+              valid: meta.valid,
+              attempts: meta.attempts,
+              reportedGaps: meta.reportedGaps,
+              trace: meta.trace,
+              assumptions: meta.assumptions,
+              loweringDefaults: meta.loweringDefaults,
+            }))
+            break
+          }
+          case SSE_EVENT.DONE:
+            setState((s) => ({ ...s, phase: 'done', statusMessage: null }))
+            break
+          case SSE_EVENT.ERROR:
+            setState((s) => ({ ...s, error: (data as { message: string }).message }))
+            break
         }
-      }
+      })
     } catch (err) {
       if (isAbortError(err) || abortControllerRef.current !== controller) return
       setState((s) => ({

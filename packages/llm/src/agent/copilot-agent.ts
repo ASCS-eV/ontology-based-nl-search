@@ -25,7 +25,7 @@ import { z } from 'zod'
 
 import { buildRequestPrompt, getAgentContext, getStaticCore } from './agent-context.js'
 import { getAgentPolicy } from './agent-policy.js'
-import { getCopilotClient, resolveSessionEffort } from './copilot-client.js'
+import { getCopilotClient, raceWithSignal, resolveSessionEffort } from './copilot-client.js'
 import { buildEmptyFallbackResponse } from './empty-fallback.js'
 import type { AgentOptions } from './index.js'
 import { runSlotPipeline } from './run-slot-pipeline.js'
@@ -282,36 +282,6 @@ export function primeCacheInBackground(): void {
   primingController = controller
   void primeCacheOnce(controller.signal).finally(() => {
     if (primingController === controller) primingController = null
-  })
-}
-
-// ─── Abort Helper ────────────────────────────────────────────────────────────
-
-/**
- * Resolve when `promise` settles or reject with `AbortError` when `signal`
- * fires — whichever happens first.
- */
-function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      signal.removeEventListener('abort', onAbort)
-      reject(new DOMException('Aborted', 'AbortError'))
-    }
-    if (signal.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'))
-      return
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-    promise.then(
-      (v) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(v)
-      },
-      (e) => {
-        signal.removeEventListener('abort', onAbort)
-        reject(e)
-      }
-    )
   })
 }
 

@@ -35,3 +35,24 @@ three copies together.
 
 This applies identically to GitHub Copilot CLI, Claude Code, Codex, and any
 other AI coding agent operating in this repository.
+
+## End-to-End Verification (Playwright)
+
+Run Playwright E2E tests before cutting a release and whenever changes touch
+HTTP/SSE routes, the web UI, routing, or startup/shutdown lifecycles:
+
+1. **Build workspace packages first** (`pnpm run build`) — the API and web dev
+   servers import workspace libraries through their built `dist` output.
+2. **Ensure Chromium is installed** (one-time per machine):
+   `pnpm --filter @ontology-search/e2e exec playwright install chromium`
+3. **Run the app E2E suite:**
+   - Default ports (`3003` / `5174`): `pnpm run test:e2e`
+   - Isolated ports (when `3003` or `5174` is already in use by another dev
+     server): set `API_PORT` and `WEB_PORT`, e.g.
+     `API_PORT=3099 WEB_PORT=5199 pnpm --filter @ontology-search/e2e test:e2e`
+4. **Run the docs E2E suite** when docs or slides change:
+   `pnpm --filter @ontology-search/e2e test:docs`
+
+`apps/e2e/playwright.config.ts` starts the real API and web dev servers, waits
+for `/health`, runs the live smoke spec against the populated Oxigraph store,
+and executes the UI specs with mocked LLM streams (no external API key needed).

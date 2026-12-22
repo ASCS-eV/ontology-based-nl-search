@@ -1,14 +1,8 @@
 /**
  * Asset-domain discovery — the set of ontology domains that root at least one
  * asset class in the discovered `rdfs:subClassOf` hierarchy (see
- * {@link queryAssetDomains}).
- *
- * Extracted from `compiler.ts` so the compiler and the reference index can both
- * consume it without forming an import cycle (`compiler.ts` → `reference-index.ts`
- * → `getAssetDomains`). This module sits below both: it depends only on the
- * store, the domain registry, and the schema-graph query helpers, none of which
- * import the compiler or the reference index. Enforced by the
- * `madge --circular` CI gate (criterion 6).
+ * {@link queryAssetDomains}). Shared leaf beneath both `compiler.ts` and
+ * `reference-index.ts` to keep the dependency graph acyclic.
  */
 import { createComponentLogger } from '@ontology-search/core/logging'
 import { buildDomainRegistry } from '@ontology-search/ontology/domain-registry'

@@ -1,10 +1,6 @@
 /**
- * Count queries — `SELECT (COUNT(DISTINCT ?asset) …)` per asset domain.
- *
- * Extracted from `compiler.ts` (ADR 0003, decomposition step 1). These are a
- * cohesive, self-contained concern: they build trivial count queries straight
- * from the domain registry + discovered asset domains, and share none of the
- * slot→SPARQL emit machinery, so they live on their own.
+ * Count queries — `SELECT (COUNT(DISTINCT ?asset) …)` per asset domain, built
+ * directly from the domain registry and discovered asset domains.
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11] §11 (aggregates)
  */

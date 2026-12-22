@@ -108,22 +108,22 @@ A contract test (`agent-policy-contract.test.ts`) pins that both adapters:
   nothing else (`[...policy.lookupTools, policy.forcedTool]`)
 - Expose `submit_slots` as the **only** submission tool (exactly one)
 - Use the policy's temperature, model, and forced tool choice
-- Cannot import the deleted `investigation-tools` module
 
 ## Context Engineering
 
-The system prompt is **auto-generated from raw SHACL shapes** at startup. The LLM reads native Turtle directly:
+The prompt composer pairs a **byte-stable static core** (cacheable across queries) with **per-query retrieved SHACL fragments** from the schema-only `TermIndex`. The LLM reads minimal native Turtle fragments directly:
 
 ```mermaid
 graph TD
-    SHACL["SHACL files<br/>(all domains)"] --> PB["Prompt Builder"]
-    PB --> SP["System Prompt"]
-    SP --> S1["Raw Turtle Shapes"]
-    SP --> S2["Location + License rules"]
-    SP --> S3["Few-shot examples"]
+    SHACL["Schema Graph<br/>(all domains)"] --> TI["TermIndex<br/>(hybrid retrieval)"]
+    TI --> PC["Prompt Composer"]
+    PC --> S1["Static Core (cached)"]
+    PC --> S2["Retrieved SHACL Fragments"]
+    PC --> S3["Slot & Reference Rules"]
 
     style SHACL fill:#dcfce7,stroke:#22c55e
-    style PB fill:#dbeafe,stroke:#3b82f6
+    style TI fill:#fef3c7,stroke:#f59e0b
+    style PC fill:#dbeafe,stroke:#3b82f6
 ```
 
 ### Why raw SHACL in the prompt

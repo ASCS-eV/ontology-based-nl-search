@@ -10,7 +10,7 @@ import type {
   SearchMeta,
 } from '../api-types'
 import { apiPost, apiPostStream, isAbortError } from '../lib/api-client'
-import { parseSSEBuffer } from '../lib/sse-parser'
+import { consumeSSEStream } from '../lib/sse-parser'
 
 export type SearchPhase = 'idle' | 'interpreting' | 'executing' | 'done'
 
@@ -106,68 +106,51 @@ export function useSearchExecution() {
           }
         )
 
-        const reader = res.body?.getReader()
-        if (!reader) throw new Error('No response stream')
-
-        const decoder = new TextDecoder()
-        let buffer = ''
-        let pendingEvent = ''
-
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-
-          buffer += decoder.decode(value, { stream: true })
-          const result = parseSSEBuffer(buffer, pendingEvent)
-          buffer = result.remainder
-          pendingEvent = result.pendingEvent
-
-          for (const { event, data } of result.events) {
-            switch (event) {
-              case SSE_EVENT.STATUS:
-                setState((s) => ({ ...s, phase: (data as { phase: SearchPhase }).phase }))
-                break
-              case SSE_EVENT.INTERPRETATION:
-                setState((s) => ({ ...s, interpretation: data as QueryInterpretation }))
-                break
-              case SSE_EVENT.GAPS:
-                setState((s) => ({ ...s, gaps: data as OntologyGap[] }))
-                break
-              case SSE_EVENT.SPARQL:
-                setState((s) => ({ ...s, sparql: data as string }))
-                break
-              case SSE_EVENT.GRAPHQL:
-                setState((s) => ({ ...s, graphql: data as string }))
-                break
-              case SSE_EVENT.SLOTS:
-                setState((s) => ({ ...s, slots: data as SearchSlots }))
-                break
-              case SSE_EVENT.RESULTS: {
-                const resultData = data as {
-                  results: Record<string, string>[]
-                  traceability?: RowTraceability[]
-                  error?: string
-                }
-                setState((s) => ({
-                  ...s,
-                  results: resultData.results,
-                  traceability: resultData.traceability ?? null,
-                  error: resultData.error ?? s.error,
-                }))
-                break
+        await consumeSSEStream(res, ({ event, data }) => {
+          switch (event) {
+            case SSE_EVENT.STATUS:
+              setState((s) => ({ ...s, phase: (data as { phase: SearchPhase }).phase }))
+              break
+            case SSE_EVENT.INTERPRETATION:
+              setState((s) => ({ ...s, interpretation: data as QueryInterpretation }))
+              break
+            case SSE_EVENT.GAPS:
+              setState((s) => ({ ...s, gaps: data as OntologyGap[] }))
+              break
+            case SSE_EVENT.SPARQL:
+              setState((s) => ({ ...s, sparql: data as string }))
+              break
+            case SSE_EVENT.GRAPHQL:
+              setState((s) => ({ ...s, graphql: data as string }))
+              break
+            case SSE_EVENT.SLOTS:
+              setState((s) => ({ ...s, slots: data as SearchSlots }))
+              break
+            case SSE_EVENT.RESULTS: {
+              const resultData = data as {
+                results: Record<string, string>[]
+                traceability?: RowTraceability[]
+                error?: string
               }
-              case SSE_EVENT.META:
-                setState((s) => ({ ...s, meta: data as SearchMeta }))
-                break
-              case SSE_EVENT.DONE:
-                setState((s) => ({ ...s, phase: 'done' }))
-                break
-              case SSE_EVENT.ERROR:
-                setState((s) => ({ ...s, error: (data as { message: string }).message }))
-                break
+              setState((s) => ({
+                ...s,
+                results: resultData.results,
+                traceability: resultData.traceability ?? null,
+                error: resultData.error ?? s.error,
+              }))
+              break
             }
+            case SSE_EVENT.META:
+              setState((s) => ({ ...s, meta: data as SearchMeta }))
+              break
+            case SSE_EVENT.DONE:
+              setState((s) => ({ ...s, phase: 'done' }))
+              break
+            case SSE_EVENT.ERROR:
+              setState((s) => ({ ...s, error: (data as { message: string }).message }))
+              break
           }
-        }
+        })
       } catch (err) {
         if (isAbortError(err) || abortControllerRef.current !== controller) return
         setState((s) => ({
@@ -186,14 +169,8 @@ export function useSearchExecution() {
   )
 
   /**
-   * Re-run against edited slots.
-   *
-   * `slots` is the server's own validated IR with the user's edits applied —
-   * never a reconstruction. The previous implementation rebuilt it by
-   * regex-scraping `interpretation.mappedTerms[].mapped`, a human-readable
-   * display string: multi-valued filters collapsed to a single string,
-   * references were dropped entirely, and a reworded interpretation silently
-   * changed the query.
+   * Re-run against edited slots — the server's validated IR with user edits
+   * applied, preserving multi-valued filters, ranges, and references directly.
    */
   const handleRefine = useCallback(async (edited: SearchSlots) => {
     // The edited domains are the scope the refinement runs with.

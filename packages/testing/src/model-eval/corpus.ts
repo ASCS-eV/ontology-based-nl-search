@@ -78,11 +78,10 @@ const l = (legacy: number, extras: Omit<CaseOptions, 'legacy'> = {}): CaseOption
 })
 
 /**
- * The first 99 entries preserve every semantic workload from
- * scripts/search-e2e-test.ts. Entries 61-99 are translated to meet the
- * balanced multilingual design; `legacyId` and `legacyQuery` keep their
- * provenance explicit. Unlike the legacy substring checks, every entry has an
- * exact property-aware SearchSlots expectation.
+ * Curated ENVITED-X evaluation corpus (balanced EN/DE/multilingual coverage).
+ * Every entry specifies an exact property-aware SearchSlots expectation;
+ * `legacyId` and `legacyQuery` retain provenance from the original search
+ * smoke-query set.
  */
 export const envitedGoldCases: GoldCase[] = [
   envCase(1, 'en', 'HD maps in Germany', slots(['hdmap'], { country: 'DE' }), ['geography'], l(1)),

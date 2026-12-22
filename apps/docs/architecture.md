@@ -2,23 +2,23 @@
 
 ## Pipeline Overview
 
-The system converts natural language queries into precise SPARQL queries grounded in OWL + SHACL domain ontologies. The pipeline is designed around one core principle: **the LLM fills structured slots — it never writes SPARQL**. Compiler metadata is derived from the schema graph via `schema-queries.ts`, which builds a `CompilerVocab` with property/domain mappings, shape groups, and Range2D properties.
+The system converts natural language into deterministic, ontology-grounded outputs across two symmetric paths: **NL → SPARQL search** (`SearchSlots`) and **NL → OpenSCENARIO `.xosc` authoring** (`AuthoringIR`). Both follow one core invariant: **the LLM fills structured IR slots — it never writes SPARQL or `.xosc` XML**. Compiler metadata is derived from the schema graph via `schema-queries.ts` and `property-paths.ts`, which build a `CompilerVocab` with property/domain mappings, shape groups, per-path keys, and Range2D properties.
 
-A second pipeline runs alongside the compiler: at warmup, `reference-index.ts` discovers every cross-asset reference signature `(sourceClass, predicatePath, targetClass)` by BFS over typed instances; `metadata-index.ts` snapshots the per-asset shape-group facets and computes per-domain aggregates. Together they back the traceability layer — per-row predicate-chain breadcrumbs, the multi-hop `/traceability` lineage endpoint, and the `/metadata/{asset,aggregate}` facet endpoints.
+Alongside compilation, `reference-index.ts` walks the SHACL shapes graph at warmup to derive declared `(sourceClass, predicatePath, targetClass)` reference signatures (never pre-scanning instance data; candidate edges are probed live when needed), and `metadata-index.ts` snapshots per-asset shape-group facets and per-domain aggregates. Together they back per-row predicate-chain breadcrumbs, the multi-hop `/traceability` lineage endpoint, and the `/metadata/{asset,aggregate}` facet endpoints.
 
 ```mermaid
 graph TD
-    Q["🗣️ User Query<br/>(any language)"] --> PB["Prompt Builder"]
-    PB --> LLM["LLM Agent<br/>(6 tools)"]
-    LLM -.->|"investigate"| SG
+    Q["🗣️ User Query<br/>(any language)"] --> PC["Prompt Composer<br/>(static core + retrieved SHACL)"]
+    PC --> LLM["LLM Agent<br/>(submit_slots + 4 lookups)"]
+    LLM -.->|"lookup"| SG
     LLM --> SV["Slot Validator"]
     SV --> SC["SPARQL Compiler"]
     SC --> OX["Oxigraph Store"]
     OX --> RES["📊 Results + Meta"]
 
     subgraph "Schema Layer"
-      SG["Schema Graph<br/>‹urn:graph:schema›"] --> SQ["Schema Queries + Vocab"]
-      SQ --> PB
+      SG["Schema Graph<br/>‹urn:graph:schema›"] --> SQ["Schema Queries + TermIndex"]
+      SQ --> PC
       SQ --> SV
       SQ --> SC
     end
@@ -33,85 +33,74 @@ graph TD
 
 ## Module Boundaries
 
-The application is a **pnpm monorepo** with Turborepo orchestration. Each package has a single responsibility and clear dependency direction.
+The application is a **pnpm monorepo** with Turborepo orchestration and a CI-enforced acyclic layer graph (`pnpm run check:layers`). Each package has a single responsibility and strictly downward dependencies:
 
 ```mermaid
 graph TD
     subgraph "Apps"
-      API["api<br/>(Hono)"]
-      WEB["web<br/>(Vite + React)"]
+      API["api<br/>(Hono SSE)"]
+      WEB["web<br/>(Vite + React 19)"]
+      LSP["lsp-server<br/>(GraphQL LSP)"]
       DOCS["docs<br/>(VitePress)"]
     end
 
     subgraph "Packages"
-      LLM["llm<br/>(Agent + Validator)"]
-      SEARCH["search<br/>(Schema Queries + Compiler)"]
-      SPARQL["sparql<br/>(Oxigraph Store)"]
-      ONT["ontology<br/>(Sources + Warmup)"]
-      CORE["core<br/>(Config + Logging)"]
+      LLM["llm<br/>(Search + Authoring Agents)"]
+      SEARCH["search<br/>(TermIndex + Compiler + Lineage)"]
+      AUTH["authoring + authoring-gate<br/>+ authoring-wasm + road-catalog"]
+      IR["slots + authoring-ir<br/>+ graphql-ir + api-types"]
+      SPARQL["sparql<br/>(Oxigraph Worker + Remote)"]
+      ONT["ontology<br/>(Sources + Registry + SHACL)"]
+      CORE["core<br/>(Config + Logging + RDF/SSE)"]
     end
 
     API --> LLM
     API --> SEARCH
+    API --> AUTH
     LLM --> SEARCH
+    LLM --> AUTH
     SEARCH --> SPARQL
     SEARCH --> ONT
-    ONT --> SPARQL
+    AUTH --> SPARQL
+    AUTH --> ONT
+    LSP --> IR
+    WEB --> IR
     SPARQL --> CORE
-    LLM --> CORE
-    SEARCH --> CORE
+    ONT --> CORE
 
     style API fill:#dbeafe,stroke:#3b82f6
     style WEB fill:#dbeafe,stroke:#3b82f6
     style LLM fill:#848ab7,stroke:#5a6f9f,color:#fff
     style SEARCH fill:#dcfce7,stroke:#22c55e
+    style AUTH fill:#fef3c7,stroke:#f59e0b
     style CORE fill:#f3f4f6,stroke:#d1d5db
 ```
 
 ### Package Responsibilities
 
-| Package                     | Module                       | Role                                                                                                          |
-| --------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `@ontology-search/core`     | `config/`                    | Zod-validated env config                                                                                      |
-|                             | `logging/`                   | Structured JSON logger with correlation IDs                                                                   |
-|                             | `errors/`                    | Shared error types and base classes                                                                           |
-| `@ontology-search/sparql`   | `oxigraph-store.ts`          | Oxigraph WASM wrapper, SPARQL execution                                                                       |
-|                             | `remote-store.ts`            | HTTP client for any SPARQL 1.1 endpoint                                                                       |
-|                             | `cached-store.ts`            | LRU query cache decorator (wraps either store)                                                                |
-|                             | `cache.ts`                   | LRU cache implementation                                                                                      |
-|                             | `policy.ts`                  | Query validation policies                                                                                     |
-| `@ontology-search/ontology` | `warmup.ts`                  | Loads instance TTL data at startup                                                                            |
-|                             | `paths.ts`                   | Resolves project root and ontology file paths                                                                 |
-|                             | `domain-registry.ts`         | Domain lookups and registration                                                                               |
-|                             | `vocabulary-index.ts`        | Vocabulary indexing for property → domain mapping                                                             |
-| `@ontology-search/search`   | `schema-loader.ts`           | Loads 45 OWL+SHACL files into `<urn:graph:schema>`                                                            |
-|                             | `schema-queries.ts`          | Graph-driven SPARQL helpers for domains, references, and shape groups                                         |
-|                             | `property-paths.ts`          | Discovers predicate chains from SHACL (ontology-agnostic)                                                     |
-|                             | `vocabulary-extractor.ts`    | SPARQL-based extraction of `sh:in` enums + numeric props                                                      |
-|                             | `reference-index.ts`         | BFS-discovered `(source, predicate, target)` reference signatures                                             |
-|                             | `metadata-index.ts`          | per-asset facet snapshot + per-domain aggregate distribution                                                  |
-|                             | `compiler.ts`                | `compileSlots` + `compileSlotsWithTrace` (the trace variant binds intermediate JOIN vars for per-row lineage) |
-|                             | `sparql-validator.ts`        | Post-compilation SPARQL syntax validation                                                                     |
-|                             | `service.ts`                 | Orchestrates init → interpret → compile → execute                                                             |
-|                             | `factory.ts`                 | Service factory and dependency wiring                                                                         |
-|                             | `slots.ts`                   | SearchSlots type definitions (flattened — no `location`/`license` slots; new `references` slot)               |
-|                             | `data-loader.ts`             | Loads sample TTL + JSON-LD files for dev/test                                                                 |
-|                             | `init.ts`                    | Initialization sequence                                                                                       |
-| `@ontology-search/llm`      | `prompt-builder.ts`          | Auto-generates LLM system prompt from raw SHACL                                                               |
-|                             | `slot-validator.ts`          | Post-LLM validation: tokenised fuzzy match, multi-domain correction, gap enrichment                           |
-|                             | `agent/agent-policy.ts`      | Single source of truth for agent behaviour (tool choice, temperature, reasoning)                              |
-|                             | `agent/agent-context.ts`     | Shared system prompt + vocabulary + store caching                                                             |
-|                             | `agent/copilot-agent.ts`     | Copilot SDK adapter (session pooling + token routing)                                                         |
-|                             | `agent/index.ts`             | Vercel AI SDK adapter (5 providers; `toolChoice` forces `submit_slots`)                                       |
-|                             | `agent/submission-router.ts` | Dispatches the LLM submission to the appropriate post-processing pipeline                                     |
-|                             | `agent/run-slot-pipeline.ts` | Validates slots, enriches gaps, and emits honest dropped-reference gaps                                       |
-|                             | `agent/tools.ts`             | `submit_slots` tool definition                                                                                |
-| `@ontology-search/api`      | `routes/search.ts`           | Hono SSE streaming endpoint (search + refine)                                                                 |
-|                             | `routes/traceability.ts`     | `GET /traceability?asset=<iri>&depth=N` — multi-hop lineage walk                                              |
-|                             | `routes/metadata.ts`         | `GET /metadata/asset` (per-asset facets) and `/metadata/aggregate` (per-domain stats)                         |
-|                             | `routes/stats.ts`            | Statistics endpoint                                                                                           |
-|                             | `warmup.ts`                  | Startup orchestration (load ontology, init store, warm reference + metadata indices)                          |
-| `@ontology-search/testing`  | `helpers/`                   | Shared test utilities (mock logger, fixtures)                                                                 |
+| Workspace                               | Role                                                                                             |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| `@ontology-search/core`                 | Zod-validated config, structured JSON logger, typed errors, RDF/SSE/HTTP primitives, LRU cache   |
+| `@ontology-search/slots`                | `SearchSlots` IR types and JSON Schema 2020-12 wire schema                                       |
+| `@ontology-search/authoring-ir`         | `AuthoringIR` types, value-path grammar (`irValueAt`), assumptions, and Zod wire schema          |
+| `@ontology-search/api-types`            | Browser-safe HTTP/SSE wire contracts shared by `api` and `web`                                   |
+| `@ontology-search/graphql-ir`           | Discovered GraphQL schema builder and slot ↔ GraphQL serializer/parser                           |
+| `@ontology-search/sparql`               | Oxigraph WASM worker (`WorkerOxigraphStore`), remote SPARQL client, LRU cache, SPARQL policy     |
+| `@ontology-search/ontology`             | Ontology source resolution (`sources.ts`), OASIS XML catalog, domain registry, SHACL validator   |
+| `@ontology-search/search`               | Schema loader, `TermIndex` hybrid retrieval, `property-paths.ts`, compiler, traceability, facets |
+| `@ontology-search/road-catalog`         | Vendored OpenDRIVE road bytes and discovered lane topology                                       |
+| `@ontology-search/authoring-wasm`       | In-process ASAM OpenSCENARIO 1.3 C++/WASM validation & writer engine                             |
+| `@ontology-search/authoring`            | `AuthoringBackend` seam and deterministic `AuthoringIR` → `.xosc` lowering (`loweringDefaults`)  |
+| `@ontology-search/authoring-gate`       | Semantic, residual, and ASAM QC-framework (`.xqar` / bundle UID) authoring gates                 |
+| `@ontology-search/scenario-viewer-wasm` | In-browser esmini WASM scenario playback facade                                                  |
+| `@ontology-search/llm`                  | Prompt composer, slot validator, search & authoring agents (Vercel, Copilot, Claude Code)        |
+| `@ontology-search/design-system`        | UI primitives and theme tokens                                                                   |
+| `@ontology-search/testing`              | Shared test helpers plus retrieval, authoring, and local model evaluation harnesses              |
+| `@ontology-search/api`                  | Hono SSE server (`/search/*`, `/author/*`, `/traceability`, `/metadata/*`, `/vocabulary`, etc.)  |
+| `@ontology-search/web`                  | Vite + React 19 + TanStack Router frontend (search, GraphQL refine, lineage, authoring, esmini)  |
+| `@ontology-search/lsp-server`           | Standalone ontology GraphQL Language Server                                                      |
+| `@ontology-search/e2e`                  | Playwright end-to-end tests (live app smoke, mocked search/authoring UI, docs/slides)            |
+| `@ontology-search/docs`                 | VitePress documentation and presentation decks                                                   |
 
 ### Dependency Rules
 
@@ -155,11 +144,11 @@ The system is designed to work with **any set of OWL + SHACL ontologies** — no
 | **Property Paths**  | Predicate chains (asset → leaf)    | `sh:property` / `sh:node` traversal  |
 | **Schema Queries**  | Shape groups, cross-domain refs    | SPARQL against `<urn:graph:schema>`  |
 
-### Prompt-Embedded Schema Knowledge
+### Retrieved Schema Context + Bounded Lookup Tools
 
-The LLM receives the full SHACL vocabulary in its system prompt and fills structured slots in a single forced tool call (`submit_slots`). All ontology knowledge — domains, properties, allowed values, cross-domain relationships — is embedded statically. No runtime exploration tools are needed.
+Each query pairs a byte-stable static prompt core with the SHACL fragments retrieved from the schema-only `TermIndex` for that query. The agent commits via `submit_slots` and may invoke up to four optional read-only lookup tools (`find_terms`, `describe_shape`, `list_values`, `probe_data`) when a term falls outside the retrieved fragment budget.
 
-See: [Generic Design](/generic-design) for the full architecture of the ontology-agnostic approach and property path discovery.
+See: [Generic Design](/generic-design) and [Agent Tools](/agent-tools) for details.
 
 ## Data Flow (Swim Lane)
 

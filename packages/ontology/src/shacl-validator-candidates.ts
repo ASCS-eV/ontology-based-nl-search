@@ -1,5 +1,5 @@
 /**
- * SHACL-validator candidate-dataset synthesis & result mapping (ADR 0003) —
+ * SHACL-validator candidate-dataset synthesis & result mapping —
  * builds the minimal `_:b a <targetClass> ; <propertyIri> <value>` datasets the
  * engine validates, the per-(property,value,target) cache key, and the
  * ValidationReport → ShaclViolation mapping. Pure functions.
@@ -15,14 +15,6 @@ import type { ShaclViolation } from './shacl-validator-types.js'
 
 const { namedNode, blankNode, literal, quad } = DataFactory
 const SH_NS = RDF_PREFIXES.sh
-
-/** Extract local name from an IRI (after last / or #). */
-export function extractLocalName(iri: string): string {
-  const hashIdx = iri.lastIndexOf('#')
-  const slashIdx = iri.lastIndexOf('/')
-  const idx = Math.max(hashIdx, slashIdx)
-  return idx >= 0 ? iri.substring(idx + 1) : iri
-}
 
 /**
  * Build the per-value candidate dataset `_:b a <targetClass> ; <propertyIri>

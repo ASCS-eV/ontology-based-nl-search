@@ -22,37 +22,36 @@ graph TD
     style E fill:#dcfce7,stroke:#22c55e
 ```
 
-## Stage 1: SHACL Loading (startup)
+## Stage 1: SHACL Loading & Indexing (startup)
 
-At startup, the **schema loader** reads all OWL + SHACL files into a named graph (`<urn:graph:schema>`). In parallel, the **SHACL reader** extracts raw `.shacl.ttl` content for the LLM prompt:
+At startup, the **schema loader** reads all OWL + SHACL files into a named graph (`<urn:graph:schema>`), extracts the schema-only vocabulary (`OntologyVocabulary`), and builds the hybrid retrieval `TermIndex`:
 
 ```mermaid
 graph TD
     TTL["OWL + SHACL files<br/>(all domains)"] -->|"loadSchemaGraph()"| SG["Schema Graph<br/>‹urn:graph:schema›"]
-    SHACL["SHACL files"] -->|"readShaclFiles()"| RAW["Raw SHACL Content<br/>(for LLM prompt)"]
+    SG -->|"buildTermIndex()"| TI["TermIndex<br/>(per-query SHACL retrieval)"]
     SG -->|"SPARQL: sh:in values"| VOCAB["Vocabulary<br/>(for post-LLM validation)"]
 
     style SG fill:#dbeafe,stroke:#3b82f6
-    style RAW fill:#dcfce7,stroke:#22c55e
+    style TI fill:#dcfce7,stroke:#22c55e
     style VOCAB fill:#fef3c7,stroke:#f59e0b
 ```
 
-**Output:** Raw SHACL Turtle for prompt injection + `OntologyVocabulary` for validation + schema graph for compiler queries.
+**Output:** Schema-only `TermIndex` for bounded per-query SHACL fragment retrieval + `OntologyVocabulary` for validation + schema graph for compiler queries.
 
-## Stage 2: Prompt Generation
+## Stage 2: Prompt Composition
 
-The **prompt builder** embeds the raw SHACL Turtle content directly into the system prompt, organized by domain:
+The **prompt composer** pairs a byte-stable **static core** (cacheable across queries) with a per-query **retrieved tail** from `TermIndex`:
 
-- Raw Turtle shapes per domain in fenced code blocks (the LLM reads `sh:in`, `sh:pattern`, `sh:datatype`, `sh:description` natively)
-- Guidance for geography and license filters (kept in the generic `filters` map, not as dedicated slots)
-- Synonym resolution rules ("YOU are the synonym resolver")
-- Few-shot examples with expected `submit_slots` tool-call output
+- Minimal SHACL fragments for the domains and properties relevant to the query (the LLM reads `sh:in`, `sh:pattern`, `sh:datatype`, `sh:description` natively without whole-ontology dumps)
+- Guidance for generic `filters` (including geography and license leaves), numeric `ranges`, and `references`
+- Synonym resolution rules and structured `submit_slots` contract
 
-The prompt is generated once at startup and cached. When the ontology changes, the prompt updates automatically.
+When the ontology changes, the index and retrieved fragments update automatically.
 
 ## Stage 3: LLM Interpretation
 
-The LLM agent receives the user query + generated prompt and calls `submit_slots`:
+The LLM agent receives the user query + composed prompt and calls `submit_slots`:
 
 ```json
 {
@@ -67,9 +66,9 @@ The LLM agent receives the user query + generated prompt and calls `submit_slots
 }
 ```
 
-The LLM resolves natural-language synonyms ("highway" → "motorway", "German" → "DE") grounded by the raw SHACL shapes. There are no top-level `location` or `license` slots: country, region, city and license all flow through the same `filters` map, keyed by property key: the SHACL leaf local name, or a qualified key where a domain reaches one local name through several paths. The optional `references` slot is a **list** of cross-domain JOINs, each bound to a SHACL-discovered asset class; they are AND-combined, so an asset must reference _all_ listed domains to match. Each entry may itself nest `references` to express a **chain** (scenario → trace → map) rather than flat siblings (scenario → trace AND scenario → map). A single object is still accepted and normalized to a one-element list for backward compatibility.
+The LLM resolves natural-language synonyms ("highway" → "motorway", "German" → "DE") grounded by the retrieved SHACL shapes. There are no top-level `location` or `license` slots: country, region, city and license all flow through the same `filters` map, keyed by property key: the SHACL leaf local name, or a qualified key where a domain reaches one local name through several paths. The optional `references` slot is a **list** of cross-domain JOINs, each bound to a SHACL-discovered asset class; they are AND-combined, so an asset must reference _all_ listed domains to match. Each entry may itself nest `references` to express a **chain** (scenario → trace → map) rather than flat siblings (scenario → trace AND scenario → map). A single object is still accepted and normalized to a one-element list for backward compatibility.
 
-The agent is configured with `toolChoice: { type: 'tool', toolName: 'submit_slots' }` — the LLM commits on step 1. Investigation tools remain available but are rarely needed because the full SHACL is already in the prompt.
+The agent runs with `toolChoice: 'required'` and exposes `submit_slots` alongside four read-only lookup tools (`find_terms`, `describe_shape`, `list_values`, `probe_data`). Most queries commit to `submit_slots` on step 1; lookup tools handle terms outside the retrieved context budget, and the final step offers `submit_slots` alone.
 
 ## Stage 4: Post-LLM Validation
 

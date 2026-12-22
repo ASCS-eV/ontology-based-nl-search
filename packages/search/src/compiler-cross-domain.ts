@@ -1,12 +1,8 @@
 /**
- * Cross-domain + peer-domain query emission.
- *
- * Extracted verbatim from `compiler.ts` (ADR 0003 step 22c). Holds the
- * multi-domain query forms: the peer-domain UNION (`compilePeerDomainUnion`),
- * the all-asset cross-domain query (`compileCrossDomainQuery`), and its filter
- * emission (`emitCrossDomainFilters`). Pure move. One-way dep (compiler →
- * cross-domain → domain-patterns → helpers); nothing here imports the compile
- * core, so there is no cycle.
+ * Cross-domain and peer-domain query emission — peer-domain UNION
+ * (`compilePeerDomainUnion`), all-asset cross-domain queries
+ * (`compileCrossDomainQuery`), and their filter emission. One-way dependency
+ * (`compiler` → `cross-domain` → `domain-patterns` → helpers).
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11]
  */
