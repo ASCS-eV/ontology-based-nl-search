@@ -4,6 +4,7 @@
  * (ADR 0004 keep-decision), best-match selection, vocabulary indexing, and
  * nearest-vocabulary suggestions. Imports only types from siblings.
  */
+import { editDistance, similarity } from '@ontology-search/core/text/lexical'
 import type { SchemaVocabulary } from '@ontology-search/search'
 
 import type { PrefixMap } from './prefix-map.js'
@@ -147,48 +148,6 @@ export function suggestionScore(gapTerm: string, candidate: string): number {
     best = Math.max(best, tokenScore)
   }
   return best
-}
-
-/**
- * Levenshtein edit distance between two strings.
- * Uses Wagner–Fischer dynamic programming (O(n×m) time, O(min(n,m)) space).
- */
-function editDistance(a: string, b: string): number {
-  const la = a.length
-  const lb = b.length
-
-  // Short-circuit for empty strings or identical strings
-  if (la === 0) return lb
-  if (lb === 0) return la
-  if (a === b) return 0
-
-  // Ensure b is shorter for O(min(n,m)) space
-  if (la < lb) return editDistance(b, a)
-
-  let prev = Array.from({ length: lb + 1 }, (_, j) => j)
-  let curr = new Array<number>(lb + 1).fill(0)
-
-  for (let i = 1; i <= la; i++) {
-    curr[0] = i
-    for (let j = 1; j <= lb; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1
-      curr[j] = Math.min(
-        prev[j]! + 1, // deletion
-        curr[j - 1]! + 1, // insertion
-        prev[j - 1]! + cost // substitution
-      )
-    }
-    ;[prev, curr] = [curr, prev]
-  }
-
-  return prev[lb]!
-}
-
-/** Normalized similarity score (0-1) based on edit distance */
-function similarity(a: string, b: string): number {
-  const maxLen = Math.max(a.length, b.length)
-  if (maxLen === 0) return 1
-  return 1 - editDistance(a, b) / maxLen
 }
 
 /**

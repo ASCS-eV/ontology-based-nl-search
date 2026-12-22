@@ -8,7 +8,16 @@
  * comes from the cards' own labels, values, and descriptions, so it works
  * unchanged on a swapped ontology set.
  */
+import {
+  type QueryTokens,
+  tokenize,
+  tokenizeQuery,
+  tokenMatch,
+} from '@ontology-search/core/text/lexical'
+
 import type { DomainCard, TermCard } from './term-index.js'
+
+export { tokenize }
 
 /** A card (or domain) with its query-relevance score, higher = better. */
 export interface ScoredCard {
@@ -63,32 +72,6 @@ const DESCRIPTION_WEIGHT = 0.4
  * one — nothing about it changes when the ontology set is swapped.
  */
 const LENGTH_NORM_B = 0.75
-
-/** Minimum trigram Dice similarity that still counts as a fuzzy match. */
-const MIN_TRIGRAM_SIMILARITY = 0.5
-/** Score awarded to a prefix (non-exact) token match. */
-const PREFIX_MATCH_SCORE = 0.7
-
-/**
- * Generic English function words that carry no schema signal. This is a
- * language-level list, not an ontology-level one — it contains no domain,
- * class, or property names.
- */
-const STOPWORDS = new Set([
-  'a',
-  'an',
-  'and',
-  'are',
-  'for',
-  'in',
-  'is',
-  'of',
-  'on',
-  'or',
-  'the',
-  'to',
-  'with',
-])
 
 /**
  * Corpus-derived field-length statistics. Computed from the cards being
@@ -290,88 +273,6 @@ function namesDomain(written: Set<string>, idTokens: string[]): boolean {
   return idTokens.every((token) => written.has(token))
 }
 
-/**
- * Tokenize free text or an identifier: lowercase, split on non-alphanumerics
- * AND camelCase boundaries (`speedLimit` → `speed`, `limit`), drop
- * single-character tokens and generic function words.
- */
-export function tokenize(text: string): string[] {
-  return tokenizeQuery(text).tokens
-}
-
-/**
- * Query tokens plus, for each one, how strongly it is bound to its
- * predecessor in the source text — which decides whether the two may be
- * joined into one span, and what such a join is worth.
- *
- * Tokenization drops function words and splits on punctuation, whitespace
- * and case boundaries. Recording the *original* separator before anything
- * is dropped is what keeps the span matcher honest: it can never close up
- * discarded material into an identifier the user never wrote ("a car and a
- * pet" must not exact-match a property called `carpet`), and it can
- * distinguish undoing its own split from guessing that two written words
- * name one thing.
- */
-interface QueryTokens {
-  tokens: string[]
-  /**
-   * `adjacency[i]`: the grade of the seam between token *i-1* and token
-   * *i*, used directly as the match grade of any span crossing it.
-   *
-   * - `1` — the tokenizer itself made this cut (camelCase, `-`, `_`).
-   *   Rejoining is *reconstruction*, so the span is worth an exact match.
-   * - {@link PREFIX_MATCH_SCORE} — the user wrote whitespace. Rejoining is
-   *   a *guess* that two words name one thing, graded like every other
-   *   approximate match rather than claimed as exact.
-   * - `0` — punctuation, or a dropped function word, came between. Never
-   *   join.
-   */
-  adjacency: number[]
-}
-
-/**
- * The separator substituted at a camelCase boundary. A case boundary is an
- * identifier-*internal* seam, exactly like a hyphen or an underscore, so it
- * is normalized to one; that keeps the tokenizer's own cuts distinguishable
- * from whitespace the user typed.
- */
-const CASE_BOUNDARY = '-'
-
-/** Seams this tokenizer introduces, or that join one written identifier. */
-const IDENTIFIER_SEAM = /^[-_]*$/
-
-/** Seams the user wrote as a space between two words. */
-const WORD_SEAM = /^\s+$/
-
-function tokenizeQuery(text: string): QueryTokens {
-  const normalized = text.replace(/([a-z0-9])([A-Z])/g, `$1${CASE_BOUNDARY}$2`).toLowerCase()
-  const tokens: string[] = []
-  const adjacency: number[] = []
-  const word = /[a-z0-9]+/g
-  let previousEnd = -1
-  let previousKept = false
-  let match: RegExpExecArray | null
-  while ((match = word.exec(normalized)) !== null) {
-    const raw = match[0]
-    const kept = raw.length > 1 && !STOPWORDS.has(raw)
-    if (kept) {
-      tokens.push(raw)
-      adjacency.push(
-        previousKept && previousEnd >= 0 ? seamGrade(normalized.slice(previousEnd, match.index)) : 0
-      )
-    }
-    previousEnd = match.index + raw.length
-    previousKept = kept
-  }
-  return { tokens, adjacency }
-}
-
-function seamGrade(separator: string): number {
-  if (IDENTIFIER_SEAM.test(separator)) return 1
-  if (WORD_SEAM.test(separator)) return PREFIX_MATCH_SCORE
-  return 0
-}
-
 // ─── Internals ───────────────────────────────────────────────────────────────
 
 interface ScoredField {
@@ -534,31 +435,4 @@ function applyJoinedSpans(query: QueryTokens, field: ScoredField, best: number[]
       }
     }
   }
-}
-
-/** Exact (1) > prefix (0.7) > trigram Dice ≥ 0.5, else 0. */
-function tokenMatch(a: string, b: string): number {
-  if (a === b) return 1
-  if (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a))) {
-    return PREFIX_MATCH_SCORE
-  }
-  const similarity = diceCoefficient(a, b)
-  return similarity >= MIN_TRIGRAM_SIMILARITY ? similarity * PREFIX_MATCH_SCORE : 0
-}
-
-/** Sørensen–Dice coefficient over character trigrams (padded). */
-function diceCoefficient(a: string, b: string): number {
-  const ta = trigrams(a)
-  const tb = trigrams(b)
-  if (ta.size === 0 || tb.size === 0) return 0
-  let shared = 0
-  for (const t of ta) if (tb.has(t)) shared++
-  return (2 * shared) / (ta.size + tb.size)
-}
-
-function trigrams(token: string): Set<string> {
-  const padded = `  ${token} `
-  const grams = new Set<string>()
-  for (let i = 0; i <= padded.length - 3; i++) grams.add(padded.slice(i, i + 3))
-  return grams
 }

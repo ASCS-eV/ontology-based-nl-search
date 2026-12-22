@@ -116,4 +116,11 @@ describe('parseSSEBuffer', () => {
     })
     expect(result2.pendingEvent).toBe('')
   })
+
+  it('tolerates CRLF line endings', () => {
+    const buffer = ': keep-alive\r\nevent: meta\r\ndata: {"ok":true}\r\n\r\n'
+    const { events, remainder } = parseSSEBuffer(buffer)
+    expect(events).toEqual([{ event: 'meta', data: { ok: true } }])
+    expect(remainder).toBe('')
+  })
 })
