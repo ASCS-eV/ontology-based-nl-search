@@ -17,7 +17,7 @@ import { expect, test } from '@playwright/test'
  * `search.spec.ts`, where the LLM-backed endpoints are mocked. This file
  * intentionally hits the live backend instead.
  */
-const API_BASE = 'http://localhost:3003'
+const API_BASE = `http://localhost:${process.env.API_PORT || '3003'}`
 
 test.describe('smoke: real stack boots and serves', () => {
   test('API /health reports ready after warmup', async ({ request }) => {

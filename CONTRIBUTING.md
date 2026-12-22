@@ -96,17 +96,14 @@ fix or surface it within the PR's scope, do not bundle.
 9. **Schema metadata is graph-driven.** No hardcoded list of domains, shape
    groups, asset superclasses, or display labels. If you find yourself
    writing `switch(group)`, you owe a runtime discovery.
-   9b. **Ontology-name budget is monotonically decreasing** (active rule until
-   the meta-model rework described in
-   [`task 21`](./.playground/refactor-plan/21-discover-asset-path-from-shacl.md)
-   lands). Every change must reduce, not increase, the number of
-   ontology-specific identifiers (domain names, prefixes, predicate names,
-   class names, full IRIs of any specific ontology) in production code
-   paths. Tests may name real properties to assert behavior, but the
-   compiler, policy, and other production layers must not. When a fix
-   tempts you to add a new literal like `'envited-x:hasFoo'` or
-   `'gaia-x4plcaad'`, prefer the discovery / VALUES / full-IRI alternative
-   even if it takes more lines.
+   9b. **Ontology-name budget is monotonically decreasing.** Every change must
+   reduce, not increase, the number of ontology-specific identifiers (domain
+   names, prefixes, predicate names, class names, full IRIs of any specific
+   ontology) in production code paths. Tests may name real properties to assert
+   behavior, but the compiler, policy, and other production layers must not.
+   When a fix tempts you to add a new literal like `'envited-x:hasFoo'` or
+   `'gaia-x4plcaad'`, prefer SHACL discovery / `VALUES` / full-IRI alternatives
+   even if they take more lines.
 10. **One discovery path for ontology sources.** `findWorkspaceRoot` /
     `getArtifactRoots` / shape-file discovery lives in
     `@ontology-search/ontology/sources` and nowhere else.
@@ -125,7 +122,7 @@ fix or surface it within the PR's scope, do not bundle.
     sibling) from `@ontology-search/core/errors`; the API layer maps them to
     status codes by `instanceof`, never by `err.message` matching.
 15. **Functions > ~50 lines or files > ~400 lines require a comment**
-    justifying the cohesion, or a refactor plan in `.playground/refactor-plan/`.
+    justifying the cohesion, or an open tracking issue.
 
 ### Concurrency & lifecycle
 
@@ -173,7 +170,12 @@ fix or surface it within the PR's scope, do not bundle.
 28. **Conventional commits, signed (`-s -S`)**, no AI co-author attribution.
 29. **`pnpm run validate` is green** before push (it runs `check:layers`,
     typecheck, all tests, script tests, lint, and format). CI mirrors these as
-    separate steps and adds `test:e2e`.
+    separate steps and adds `test:e2e`. Before cutting a release or changing
+    HTTP/SSE routes, UI flows, or startup/shutdown lifecycles, also run
+    Playwright E2E locally (`pnpm run build` then `pnpm run test:e2e`, or with
+    `API_PORT=3099 WEB_PORT=5199 pnpm --filter @ontology-search/e2e test:e2e`
+    when default ports are occupied; run `pnpm --filter @ontology-search/e2e test:docs`
+    for doc/slide changes).
 30. **Each refactor PR carries a regression test that would have failed
     before the fix.** No test = no fix.
 

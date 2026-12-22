@@ -1,13 +1,7 @@
 /**
- * Per-domain SPARQL pattern builder — the shape-group / deep / direct filter
- * dispatcher for one asset domain.
- *
- * Extracted verbatim from `compiler.ts` (ADR 0003 step 22c) to bring the
- * compiler core under the file-size budget. Pure move: `buildDomainPatterns`
- * reads only the discovered SHACL structure (paths, shape groups) via the
- * helpers and emits triples/filters for a single domain. One-way dep
- * (compiler / cross-domain → domain-patterns → helpers); nothing here imports
- * the compile core, so there is no cycle.
+ * Per-domain SPARQL pattern builder — shape-group, deep-chain, and direct
+ * filter dispatcher for one asset domain. One-way dependency (`compiler` /
+ * `cross-domain` → `domain-patterns` → helpers).
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11]
  */

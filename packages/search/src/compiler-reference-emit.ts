@@ -1,22 +1,9 @@
 /**
- * Cross-reference JOIN emission.
- *
- * Extracted from `compiler.ts` (ADR 0003 step 22c) to bring the compile core
- * under the file-size budget. Holds the two reference-JOIN emitters that the
- * core orchestration drives:
- *
- *   - `emitReferencedDomainJoins` — implicit cross-domain joins inferred from
- *     multi-domain filter/range partitions (a constraint on a referenced
- *     domain).
- *   - `emitReferenceNode` — the explicit `slots.references` slot, recursing into
- *     nested reference chains.
- *
- * Both mutate the same accumulators (patterns/filters/optionals/selectVars/
- * prefixDomains, plus traces/droppedReferences) via a shared
- * {@link ReferenceEmitContext}, exactly as the original in-`compileSlotsWithTrace`
- * closures did — so this is a behavior-preserving move guarded by the
- * determinism snapshots + no-drift suite. One-way dep (compiler → reference-emit
- * → domain-patterns/helpers); nothing here imports the compile core.
+ * Cross-reference JOIN emission — implicit cross-domain joins from
+ * multi-domain filter/range partitions (`emitReferencedDomainJoins`) and
+ * explicit recursive `slots.references` chains (`emitReferenceNode`). Both
+ * accumulate into a shared {@link ReferenceEmitContext}. One-way dependency
+ * (`compiler` → `reference-emit` → `domain-patterns` / helpers).
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11] §5 (BGP)
  */

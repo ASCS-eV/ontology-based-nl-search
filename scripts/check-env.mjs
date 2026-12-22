@@ -1,27 +1,11 @@
 #!/usr/bin/env node
 /**
- * Environment-file preflight.
+ * Environment-file preflight — validates `.env.local` key names against
+ * `.env.example` (including dev ports and design-system vars outside the Zod
+ * config; a drift test in `packages/core` keeps `.env.example` in sync).
  *
- * Two first-run failures used to surface as something unrelated to the
- * environment file that caused them:
- *
- *   1. **No `.env.local`.** The API dev server loads it with Node's
- *      `--env-file`, so a fresh clone died with `node: ../../.env.local: not
- *      found` — a message that names neither the repo's setup step nor the
- *      file's purpose — while the web and docs servers kept running, making it
- *      read as "the API won't connect".
- *   2. **A misspelled key.** `process.env` has no schema, so `AI_PROVDER=ollama`
- *      is not an error anywhere: the value is silently ignored, the default
- *      provider takes over, and the operator debugs the provider they never
- *      configured.
- *
- * `.env.example` is the reference for what may appear in `.env.local` — it
- * documents every key, including the ones consumed outside the Zod config
- * (the dev-server ports, the design-system selection). A drift test in
- * packages/core keeps it in sync with the schema.
- *
- * Values are NEVER read, printed, or logged — only key names. This file
- * routinely holds API keys.
+ * Values are NEVER read, printed, or logged — only key names, because
+ * `.env.local` routinely holds API keys.
  *
  * Usage:
  *   node scripts/check-env.mjs            # advisory: reports, exit 0

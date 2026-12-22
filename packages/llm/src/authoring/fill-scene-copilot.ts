@@ -19,7 +19,7 @@ import { approveAll, type CopilotSession, defineTool } from '@github/copilot-sdk
 import { z } from 'zod'
 
 import { getAgentPolicy } from '../agent/agent-policy.js'
-import { getCopilotClient, resolveSessionEffort } from '../agent/copilot-client.js'
+import { getCopilotClient, raceWithSignal, resolveSessionEffort } from '../agent/copilot-client.js'
 import { getSceneStaticCore } from './scene-prompt.js'
 import { type SceneSubmissionParams, sceneSubmissionSchema } from './scene-tool.js'
 
@@ -44,34 +44,6 @@ export async function warmupSceneCopilot(): Promise<void> {
 const sceneParameters = z.toJSONSchema(sceneSubmissionSchema, { target: 'draft-2020-12' })
 
 const LLM_TURN_TIMEOUT_MS = 120_000
-
-/**
- * Resolve when `promise` settles or reject with `AbortError` when `signal`
- * fires — whichever happens first.
- */
-function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => {
-      signal.removeEventListener('abort', onAbort)
-      reject(new DOMException('Aborted', 'AbortError'))
-    }
-    if (signal.aborted) {
-      reject(new DOMException('Aborted', 'AbortError'))
-      return
-    }
-    signal.addEventListener('abort', onAbort, { once: true })
-    promise.then(
-      (v) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(v)
-      },
-      (e) => {
-        signal.removeEventListener('abort', onAbort)
-        reject(e)
-      }
-    )
-  })
-}
 
 /**
  * Run one scene-fill turn via the Copilot SDK. Returns the submitted scene, or

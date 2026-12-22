@@ -1,7 +1,6 @@
 /**
- * Compiler emit primitives — the leaf helpers the other emit modules depend on
- * (ADR 0003 step 22d). IRI/prefix resolution, the FILTER-clause emitters, and
- * small string utilities. No sibling imports — this is the DAG sink.
+ * Compiler emit primitives — IRI/prefix resolution, FILTER-clause emitters,
+ * and small string utilities. Leaf module with no sibling imports.
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11]
  */

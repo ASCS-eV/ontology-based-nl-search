@@ -15,11 +15,11 @@ features:
   - title: 🗣️ Natural Language Input
     details: Users describe what they need in plain language — in any language. No SPARQL or ontology knowledge required.
   - title: 🧠 Ontology-Grounded AI
-    details: OWL + SHACL ontologies are loaded at startup; raw SHACL shapes ground the LLM while graph-driven schema queries feed the compiler.
+    details: OWL + SHACL ontologies are loaded at startup into a schema-only TermIndex; per-query SHACL retrieval grounds the LLM while graph-driven schema queries feed the compiler.
   - title: ✅ Post-LLM Validation
-    details: A slot validator corrects filter values, applies multi-domain-aware domain correction, and recomputes confidence against the real ontology.
-  - title: 🎯 Deterministic SPARQL
-    details: LLM fills structured slots — a deterministic compiler generates verified SPARQL. No hallucinated queries, ever.
+    details: A slot validator corrects filter values, validates against SHACL, applies multi-domain-aware domain correction, and recomputes confidence against the real ontology.
+  - title: 🎯 Deterministic SPARQL & Authoring
+    details: The LLM fills structured slots (SearchSlots or AuthoringIR) — deterministic compilers emit verified SPARQL or ASAM OpenSCENARIO .xosc with live esmini playback. No hallucinated queries or XML, ever.
   - title: 🌐 Graph-Driven Multi-Domain Search
     details: Shared properties such as `roadTypes` can span HD maps, OSI traces, scenarios, environment models, and surface models without hardcoded domain tables.
   - title: 🧭 Traceability + Lineage
@@ -27,5 +27,5 @@ features:
   - title: ⚡ Progressive Streaming
     details: Results stream via SSE as each pipeline phase completes. Users see the AI interpretation immediately while execution runs.
   - title: 🔌 Multi-Provider
-    details: 5 providers via Vercel AI SDK (OpenAI, Anthropic, claude-cli, vibe-cli/Mistral, Ollama) plus GitHub Copilot SDK. Same validation pipeline, different LLM backends.
+    details: 5 providers via Vercel AI SDK (OpenAI, Anthropic, claude-cli, vibe-cli/Mistral, Ollama), GitHub Copilot SDK, and headless Claude Code. Same validation pipeline, different LLM backends.
 ---

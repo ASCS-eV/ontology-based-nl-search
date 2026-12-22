@@ -232,6 +232,34 @@ export async function closeCopilotClient(timeoutMs = DEFAULT_STOP_TIMEOUT_MS): P
   }
 }
 
+/**
+ * Resolve when `promise` settles or reject with `AbortError` when `signal`
+ * fires — whichever happens first.
+ */
+export function raceWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      signal.removeEventListener('abort', onAbort)
+      reject(new DOMException('Aborted', 'AbortError'))
+    }
+    if (signal.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (v) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(v)
+      },
+      (e) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(e)
+      }
+    )
+  })
+}
+
 /** Test seam: forget the shared client and everything cached about it. */
 export function resetCopilotClientForTests(): void {
   clientPromise = null

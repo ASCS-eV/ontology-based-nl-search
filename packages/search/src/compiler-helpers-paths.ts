@@ -1,7 +1,7 @@
 /**
- * Path-driven filter emission (ADR 0003 step 22d): walks SHACL-discovered
- * property paths to emit shallow shape-group and deep-chain filters, plus the
- * step-predicate lookups they use. Depends only on the primitives leaf.
+ * Path-driven filter emission — walks SHACL-discovered property paths to emit
+ * shallow shape-group and deep-chain filters, plus step-predicate lookups.
+ * Depends only on `compiler-helpers-primitives`.
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11]
  */

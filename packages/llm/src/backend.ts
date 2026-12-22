@@ -1,23 +1,16 @@
 /**
- * Agent backend seam — the one place that knows which LLM provider is in use.
+ * Agent backend seam — selects the active LLM transport by validated
+ * `AI_PROVIDER`, mirroring `getSparqlStore()` (`SPARQL_MODE`) and
+ * `getAuthoringBackend()` (`AUTHORING_MODE`).
  *
- * `getAgentBackend()` on `AI_PROVIDER`, mirroring `getSparqlStore()` on
- * `SPARQL_MODE` and `getAuthoringBackend()` on `AUTHORING_MODE`. Both of those
- * packages already model "one contract, two implementations, selected by
- * validated config" as an interface; the LLM layer had the same shape
- * expressed as a bare `AI_PROVIDER === 'copilot'` ternary repeated at three
- * call sites — provider verification, search slot-filling, and scene filling —
- * so adding a provider meant finding all three, and nothing made them agree.
+ * Implementations differ in transport lifecycle rather than just a model
+ * handle: Copilot manages a persistent SDK runtime and pre-warmed session pool,
+ * Claude Code spawns the user's headless `claude` binary per request, and all
+ * other providers run through the Vercel AI SDK (`generateText` with forced
+ * tool calling).
  *
- * The two implementations differ in more than a model handle, which is why
- * this is an interface rather than a factory returning a `LanguageModel`:
- * Copilot runs its own SDK with a persistent session and a primeable prompt
- * cache, while every other provider goes through the Vercel AI SDK's
- * `generateText` with a forced tool call.
- *
- * @see ./agent/agent-policy.ts — the behaviour both backends read (temperature,
- *      reasoning mode, step budget), so the seam carries provider WIRING only
- *      and never per-provider policy.
+ * @see ./agent/agent-policy.ts — shared agent behaviour (temperature,
+ *      reasoning mode, step budget); this seam carries provider wiring only.
  */
 import { getConfig } from '@ontology-search/core/config'
 import type { LlmStructuredResponse } from '@ontology-search/search/types'

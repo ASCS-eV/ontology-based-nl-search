@@ -1,6 +1,6 @@
 /**
- * SPARQL query assembly (ADR 0003 step 22d): stitches prefixes + SELECT + WHERE
- * + LIMIT into the final query string and runs post-assembly validation.
+ * SPARQL query assembly — stitches prefixes + SELECT + WHERE + LIMIT into the
+ * final query string and runs post-assembly validation.
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11]
  */

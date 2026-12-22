@@ -1,16 +1,8 @@
 /**
- * Compiler vocabulary — the graph-derived indexes the SPARQL compiler reads.
- *
- * Extracted from `compiler.ts` (ADR 0003, decomposition step 1): this module
- * owns the *discovery + caching* half of the compiler — building `CompilerVocab`
- * (properties, shape groups, range-2D, property paths, reference chains) and the
- * domain-reference map from the SHACL schema graph, plus the warmup that
- * pre-pays that cold-start cost. The slot→SPARQL emission half stays in
- * `compiler.ts` and imports these. The dependency is one-way (compiler → vocab):
- * nothing here imports the emit core, so there is no cycle.
- *
- * Caches are stored as in-flight Promises so concurrent cold-start callers share
- * one build (the ontology graph is immutable at runtime).
+ * Compiler vocabulary — builds and caches `CompilerVocab` (properties, shape
+ * groups, range-2D properties, property paths, reference chains) and the
+ * domain-reference map from the SHACL schema graph, plus startup warmup.
+ * Caches store in-flight Promises so concurrent callers share one build.
  */
 import { buildDomainRegistry, type DomainRegistry } from '@ontology-search/ontology/domain-registry'
 import type { SparqlStore } from '@ontology-search/sparql/types'

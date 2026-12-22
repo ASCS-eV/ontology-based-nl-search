@@ -1,6 +1,6 @@
 /**
  * Domain partitioning, classification, prefix generation, and primary-domain
- * resolution (ADR 0003 step 22d). Self-contained (no sibling imports).
+ * resolution. Self-contained (no sibling imports).
  *
  * @see https://www.w3.org/TR/sparql11-query/ — [SPARQL11]
  */

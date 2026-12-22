@@ -19,12 +19,12 @@ graph LR
     SCHEMA --> PD["Property Path Discovery<br/>(asset → leaf predicate chains)"]
     SCHEMA --> DR["Domain Registry<br/>(rdfs:subClassOf → asset classes)"]
     SCHEMA --> SQ["Schema Queries<br/>(shape groups, references, ranges)"]
-    SCHEMA --> IT["Investigation Tools<br/>(LLM runtime exploration)"]
+    SCHEMA --> LK["Schema-Lookup Tools<br/>(find_terms, describe_shape, list_values, probe_data)"]
 
     PD --> COMP["Compiler"]
     DR --> COMP
     SQ --> COMP
-    IT --> LLM["LLM Agent"]
+    LK --> LLM["LLM Agent"]
 
     style SCHEMA fill:#dbeafe,stroke:#3b82f6
     style COMP fill:#dcfce7,stroke:#22c55e
@@ -107,18 +107,18 @@ flowchart TD
     style DROP fill:#fef2f2,stroke:#ef4444
 ```
 
-## Single-Tool Forced Choice
+## Single Submission Tool + Bounded Lookups
 
-The agent exposes only `submit_slots` with forced tool choice. The LLM receives the full SHACL vocabulary in its system prompt and commits to structured output in a single round-trip:
+`submit_slots` is the **only** submission tool (enforced via `toolChoice: 'required'`). Each query receives retrieved SHACL fragments from the `TermIndex`, so most queries commit on the first round-trip; four read-only lookup tools (`find_terms`, `describe_shape`, `list_values`, `probe_data`) remain available within the step budget when a term falls outside the retrieved fragment:
 
 ```mermaid
 sequenceDiagram
     participant U as User
     participant L as LLM
-    participant SS as submit_slots (forced)
+    participant SS as submit_slots (forced submission)
 
     U->>L: "French motorways"
-    Note over L: Prompt has full SHACL shapes
+    Note over L: Static core + retrieved SHACL fragments
 
     alt Simple query (usual case)
         L->>SS: submit_slots(domains:[hdmap],<br/>filters:{roadTypes:[motorway], country:[FR]})
@@ -131,7 +131,7 @@ sequenceDiagram
 
 The two cross-domain branches are distinct claims: flat siblings `[{ositrace}, {hdmap}]` mean the scenario references a trace **and** (independently) a map; the nested form `[{ositrace, references:[{hdmap}]}]` means scenario → trace → map (the map belongs to the trace). Both compile deterministically from discovered SHACL paths.
 
-The key insight: **the system prompt embeds the full SHACL ontology** — the LLM has complete knowledge of domains, properties, allowed values, and cross-domain relationships without needing runtime exploration tools.
+The key insight: **per-query SHACL retrieval bounds context size while staying ontology-agnostic**, and read-only lookups cover long-tail terms without ever letting the model write SPARQL.
 
 ## Multi-Domain Query Architecture
 

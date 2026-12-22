@@ -30,16 +30,9 @@ import { buildDomainRegistry, type DomainRegistry } from '@ontology-search/ontol
 import type { CompileResult, SearchSlots, TraceabilityPlan } from '@ontology-search/slots/slots'
 import { normalizeReferences } from '@ontology-search/slots/slots'
 
-// `getAssetDomains` lives in `./asset-domains.js` (broke a compiler ↔
-// reference-index cycle); the vocab/cache + warmup half of the compiler lives in
-// `./compiler-vocab.js` (ADR 0003 step 1).
 import { getAssetDomains } from './asset-domains.js'
 import { compileCrossDomainQuery, compilePeerDomainUnion } from './compiler-cross-domain.js'
 import { buildDomainPatterns } from './compiler-domain-patterns.js'
-// SPARQL-emit leaf helpers live in `./compiler-helpers.js` (ADR 0003 step 1b);
-// the per-domain pattern builder, the multi-domain query forms, and the
-// reference-JOIN emitters were further split out (step 22c) so this core stays
-// under the file-size budget.
 import {
   buildPrefixes,
   detectHierarchy,
@@ -61,9 +54,6 @@ import { resolveDomainScope, vocabularyContentFilter } from './compiler-vocabula
 import { normalizeDomainName } from './domain-scope.js'
 import { expandNarrowerValues } from './value-hierarchy.js'
 
-// Re-export the extracted compiler submodules (ADR 0003, step 1) so the existing
-// `@ontology-search/search` public surface and intra-package importers keep
-// resolving these from `./compiler.js` unchanged.
 export { droppedReferenceGaps } from './compile-gaps.js'
 export { buildCompilerVocabFrom, getCompilerVocab, warmupCompiler } from './compiler-vocab.js'
 export { compileAllCountQueries, compileCountQuery } from './count-query.js'
@@ -342,20 +332,14 @@ export async function compileSlotsWithTrace(
 
   // Cross-reference join driven by the explicit `slots.references` slot.
   // Resolution precedence (most precise first):
-  //   1. SHACL-declared chain via `pickReferenceChain` — used when the
-  //      parent's shape inlines a typed leaf to the child class.
-  //   2. Data-driven path from the reference index — used when the SHACL
-  //      declaration is transitive (e.g. inherited via a shared
-  //      `manifest:ManifestShape`) and the index has observed the actual
-  //      instance-graph chain.
-  //   3. Generic any-predicate property path `(!<urn:none>)+` — last
-  //      resort when neither SHACL nor instance data declare a link.
-  // Entries are AND-combined (the asset must reference all of them) and may
-  // NEST: a reference's own `references` chain one hop deeper (parent ref →
-  // child), so a nested reference becomes parent → child → grandchild rather
-  // than two flat siblings (parent → child AND parent → grandchild). Every
-  // node is projected and each with
-  // a resolved chain contributes its own breadcrumb plan. See `emitReferenceNode`.
+  //   1. SHACL-declared chain via `pickPopulatedReferenceChain`.
+  //   2. Declared path from the reference index (`pickLiveReferenceEdge`) or
+  //      sibling edge fallback (`pickSiblingDataEdge`).
+  //   3. Otherwise skipped and recorded in `droppedReferences` so the caller
+  //      surfaces an honest gap instead of emitting a wildcard path.
+  // Entries are AND-combined and may nest (parent → child → grandchild). Every
+  // resolved node is projected and contributes a breadcrumb plan. See
+  // `emitReferenceNode`.
   for (let i = 0; i < referenceSlots.length; i++) {
     await emitReferenceNode(
       referenceSlots[i]!,

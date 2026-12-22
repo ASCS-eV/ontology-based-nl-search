@@ -27,7 +27,7 @@ graph TD
 
 ### Schema Graph (`<urn:graph:schema>`)
 
-Contains the **ontology definitions** — OWL class hierarchies, SHACL shapes with `sh:in` value constraints, property definitions. Raw SHACL files are read directly for the LLM prompt (via SHACL reader), and `schema-queries.ts` runs SPARQL against this graph to derive asset domains, domain references, shape groups, and other compiler metadata.
+Contains the **ontology definitions** — OWL class hierarchies, SHACL shapes with `sh:in` value constraints, and property definitions. Startup builds the schema-only `TermIndex` for bounded per-query SHACL fragment retrieval, and `schema-queries.ts` / `property-paths.ts` run SPARQL against this graph to derive asset domains, domain references, shape groups, and compiler metadata.
 
 ### Default Graph (instance data)
 
