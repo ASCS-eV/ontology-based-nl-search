@@ -108,6 +108,10 @@ const readyPool: CopilotSession[] = []
 const POOL_SIZE = 3
 /** Prevents concurrent replenishment storms. */
 let replenishing = false
+/** Set during shutdown so background replenishment never restarts the Copilot client. */
+let poolClosed = false
+/** Cancels any in-flight startup cache-priming turn when the pool closes. */
+let primingController: AbortController | null = null
 
 /**
  * Ceiling for a single LLM turn, passed explicitly to `session.sendAndWait`
@@ -145,6 +149,15 @@ async function createSession(prompt: string): Promise<CopilotSession> {
   })
 }
 
+/** Best-effort disconnect for pooled sessions being discarded during shutdown. */
+function disconnectSessions(sessions: readonly CopilotSession[]): void {
+  for (const session of sessions) {
+    session.disconnect().catch(() => {
+      // intentional: best-effort cleanup during pool shutdown
+    })
+  }
+}
+
 /**
  * Fill the pool up to POOL_SIZE. Called at startup (warmup) and after
  * each session is consumed. Runs in the background — never blocks requests.
@@ -156,7 +169,7 @@ async function createSession(prompt: string): Promise<CopilotSession> {
  * tail rides in the request message.
  */
 async function replenishPool(): Promise<void> {
-  if (replenishing) return
+  if (replenishing || poolClosed) return
   replenishing = true
   try {
     const needed = POOL_SIZE - readyPool.length
@@ -164,6 +177,10 @@ async function replenishPool(): Promise<void> {
     const sessions = await Promise.all(
       Array.from({ length: needed }, () => createSession(getStaticCore()))
     )
+    if (poolClosed) {
+      disconnectSessions(sessions)
+      return
+    }
     readyPool.push(...sessions)
   } catch {
     // intentional: pool creation may fail (network issues, proxy down).
@@ -171,6 +188,23 @@ async function replenishPool(): Promise<void> {
   } finally {
     replenishing = false
   }
+}
+
+/** Stop pool replenishment, abort background cache priming, and disconnect cached sessions. */
+export function closeCopilotPool(): void {
+  poolClosed = true
+  primingController?.abort()
+  primingController = null
+  disconnectSessions(readyPool.splice(0))
+}
+
+/** Test seam: clear pool state and reopen replenishment between tests. */
+export function resetCopilotPoolForTests(): void {
+  poolClosed = false
+  replenishing = false
+  primingController?.abort()
+  primingController = null
+  readyPool.length = 0
 }
 
 /**
@@ -194,6 +228,7 @@ async function acquireSession(): Promise<CopilotSession> {
  * create sessions inline.
  */
 export async function getPersistentSession(): Promise<CopilotSession> {
+  poolClosed = false
   // Only ensure the client is started (fast) — pool fills in background
   await getCopilotClient()
   void replenishPool()
@@ -221,10 +256,11 @@ const CACHE_PRIMING_QUERY = 'warmup'
  * first shows up.
  * Exported for tests.
  */
-export async function primeCacheOnce(): Promise<void> {
+export async function primeCacheOnce(signal?: AbortSignal): Promise<void> {
   try {
-    await runCopilotAgent(CACHE_PRIMING_QUERY)
+    await runCopilotAgent(CACHE_PRIMING_QUERY, signal ? { signal } : undefined)
   } catch (error) {
+    if (error instanceof DOMException && error.name === 'AbortError') return
     log.warn('Prompt-cache priming failed; requests may fail the same way', {
       error: error instanceof Error ? error.message : String(error),
     })
@@ -241,7 +277,12 @@ export async function primeCacheOnce(): Promise<void> {
  * the common non-idle case.
  */
 export function primeCacheInBackground(): void {
-  void primeCacheOnce()
+  primingController?.abort()
+  const controller = new AbortController()
+  primingController = controller
+  void primeCacheOnce(controller.signal).finally(() => {
+    if (primingController === controller) primingController = null
+  })
 }
 
 // ─── Abort Helper ────────────────────────────────────────────────────────────

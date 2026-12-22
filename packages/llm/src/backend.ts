@@ -25,11 +25,12 @@ import type { LlmStructuredResponse } from '@ontology-search/search/types'
 import { getAgentPolicy } from './agent/agent-policy.js'
 import { runClaudeCodeAgent } from './agent/claude-code-agent.js'
 import {
+  closeCopilotPool,
   getPersistentSession,
   primeCacheInBackground,
   runCopilotAgent,
 } from './agent/copilot-agent.js'
-import { verifyModelListed } from './agent/copilot-client.js'
+import { closeCopilotClient, verifyModelListed } from './agent/copilot-client.js'
 import { runSparqlAgent } from './agent/index.js'
 import { fillSceneClaudeCode } from './authoring/fill-scene-claude-code.js'
 import { fillSceneCopilot } from './authoring/fill-scene-copilot.js'
@@ -67,6 +68,14 @@ export interface AgentBackend {
    * `submit_scene`; the orchestrator surfaces that as a rule-attributed gap.
    */
   fillScene(requestMessage: string, signal?: AbortSignal): Promise<SceneSubmissionParams | null>
+  /**
+   * Release any long-lived resources (subprocesses, pre-warmed session pools)
+   * so the host process can exit cleanly on SIGINT/SIGTERM. Idempotent and
+   * safe to call when the backend was never initialized. Optional: stateless
+   * HTTP or per-request backends may omit it (mirrors `SparqlStore.close` and
+   * `AuthoringBackend.close`).
+   */
+  close?(): Promise<void>
 }
 
 /** GitHub Copilot, via its own SDK and a persistent session. */
@@ -87,6 +96,10 @@ const copilotBackend: AgentBackend = {
   },
   fillSlots: (query, options) => runSparqlAgentCompatible(runCopilotAgent, query, options),
   fillScene: fillSceneCopilot,
+  async close() {
+    closeCopilotPool()
+    await closeCopilotClient()
+  },
 }
 
 /**
@@ -133,10 +146,10 @@ function runSparqlAgentCompatible(
 /**
  * The backend selected by validated config.
  *
- * Synchronous and stateless — every implementation is a module constant, so
- * there is nothing to cache and no lifecycle to manage (the Copilot session is
- * owned by `copilot-agent.ts`, which already memoizes it; Claude Code starts a
- * fresh process per request).
+ * Synchronous lookup over module-constant backends — stateless providers omit
+ * `close()`, while stateful ones (Copilot's SDK runtime and pre-warmed session
+ * pool) implement `close()` so `closeLlmBackend()` can tear them down without
+ * knowing which provider is active.
  */
 export function getAgentBackend(): AgentBackend {
   switch (getConfig().AI_PROVIDER) {

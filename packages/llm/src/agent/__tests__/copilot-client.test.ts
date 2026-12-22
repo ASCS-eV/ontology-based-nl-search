@@ -4,7 +4,12 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   starts: 0,
+  stops: 0,
+  forceStops: 0,
   startError: null as Error | null,
+  startImpl: null as (() => Promise<void>) | null,
+  stopImpl: null as (() => Promise<Error[]>) | null,
+  forceStopImpl: null as (() => Promise<void>) | null,
   status: { version: '1.0.85', protocolVersion: 3 },
   listModels: vi.fn(),
   log: { info: vi.fn(), warn: vi.fn(), debug: vi.fn(), error: vi.fn() },
@@ -14,7 +19,16 @@ vi.mock('@github/copilot-sdk', () => ({
   CopilotClient: class {
     async start(): Promise<void> {
       h.starts++
+      if (h.startImpl) return h.startImpl()
       if (h.startError) throw h.startError
+    }
+    async stop(): Promise<Error[]> {
+      h.stops++
+      return h.stopImpl ? h.stopImpl() : []
+    }
+    async forceStop(): Promise<void> {
+      h.forceStops++
+      if (h.forceStopImpl) return h.forceStopImpl()
     }
     async getStatus() {
       return h.status
@@ -28,6 +42,7 @@ vi.mock('@ontology-search/core/config', () => ({ getConfig: () => ({}) }))
 vi.mock('@ontology-search/core/logging', () => ({ createComponentLogger: () => h.log }))
 
 import {
+  closeCopilotClient,
   getCopilotClient,
   reportRuntime,
   resetCopilotClientForTests,
@@ -55,7 +70,12 @@ const MODELS = [
 
 beforeEach(() => {
   h.starts = 0
+  h.stops = 0
+  h.forceStops = 0
   h.startError = null
+  h.startImpl = null
+  h.stopImpl = null
+  h.forceStopImpl = null
   h.status = { version: TESTED_RUNTIME_VERSION, protocolVersion: 3 }
   h.listModels.mockReset()
   Object.values(h.log).forEach((fn) => fn.mockReset())
@@ -83,6 +103,81 @@ describe('getCopilotClient', () => {
       'Copilot runtime started',
       expect.objectContaining({ runtimeVersion: TESTED_RUNTIME_VERSION, protocolVersion: 3 })
     )
+  })
+})
+
+describe('closeCopilotClient', () => {
+  it('is a no-op when no client was started', async () => {
+    await closeCopilotClient()
+    expect(h.stops).toBe(0)
+    expect(h.forceStops).toBe(0)
+  })
+
+  it('stops a started client gracefully and clears the singleton', async () => {
+    await getCopilotClient()
+    await closeCopilotClient()
+    expect(h.stops).toBe(1)
+    expect(h.forceStops).toBe(0)
+
+    await getCopilotClient()
+    expect(h.starts).toBe(2)
+  })
+
+  it('escalates to forceStop when graceful stop times out', async () => {
+    h.stopImpl = () => new Promise<Error[]>(() => {})
+    await getCopilotClient()
+    await closeCopilotClient(20)
+    expect(h.stops).toBe(1)
+    expect(h.forceStops).toBe(1)
+  })
+
+  it('escalates to forceStop when graceful stop rejects', async () => {
+    h.stopImpl = () => Promise.reject(new Error('ipc broken'))
+    await getCopilotClient()
+    await closeCopilotClient()
+    expect(h.stops).toBe(1)
+    expect(h.forceStops).toBe(1)
+  })
+
+  it('swallows forceStop errors during best-effort shutdown', async () => {
+    h.stopImpl = () => Promise.reject(new Error('stop failed'))
+    h.forceStopImpl = () => Promise.reject(new Error('already dead'))
+    await getCopilotClient()
+    await expect(closeCopilotClient()).resolves.toBeUndefined()
+    expect(h.stops).toBe(1)
+    expect(h.forceStops).toBe(1)
+  })
+
+  it('returns cleanly without calling stop when an in-flight start rejects', async () => {
+    let rejectStart!: (err: Error) => void
+    h.startImpl = () =>
+      new Promise<void>((_resolve, reject) => {
+        rejectStart = reject
+      })
+
+    const starting = getCopilotClient()
+    const closing = closeCopilotClient()
+    rejectStart(new Error('startup aborted'))
+
+    await expect(starting).rejects.toThrow('startup aborted')
+    await expect(closing).resolves.toBeUndefined()
+    expect(h.stops).toBe(0)
+    expect(h.forceStops).toBe(0)
+  })
+
+  it('clears cached effort warnings when closed so a restarted client logs again', async () => {
+    h.listModels.mockResolvedValue(MODELS)
+    const first = await getCopilotClient()
+    h.log.warn.mockClear()
+    await resolveSessionEffort(first, 'claude-sonnet-5', 'none')
+    expect(h.log.warn).toHaveBeenCalledTimes(1)
+
+    await closeCopilotClient()
+
+    const second = await getCopilotClient()
+    h.log.warn.mockClear()
+    await resolveSessionEffort(second, 'claude-sonnet-5', 'none')
+    expect(h.log.warn).toHaveBeenCalledTimes(1)
   })
 })
 

@@ -6,9 +6,14 @@ import { getConfig } from '@ontology-search/core/config'
 import { ConfigError } from '@ontology-search/core/errors'
 import { createComponentLogger } from '@ontology-search/core/logging'
 import { configureHttpProxyFromEnv } from '@ontology-search/core/net/proxy'
+import { closeLlmBackend } from '@ontology-search/llm'
 import { closeSparqlStore } from '@ontology-search/sparql'
 
-import { createListenErrorHandler, createShutdownHandler } from './lifecycle.js'
+import {
+  createListenErrorHandler,
+  createShutdownHandler,
+  registerShutdownSignals,
+} from './lifecycle.js'
 import { setReadiness } from './readiness.js'
 import { warmup } from './warmup.js'
 
@@ -90,12 +95,11 @@ const shutdown = createShutdownHandler({
   getServer: () => server,
   closeStore: closeSparqlStore,
   closeAuthoring: closeAuthoringBackend,
+  closeLlm: closeLlmBackend,
   log,
   exit: (code) => process.exit(code),
 })
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => void shutdown(signal))
-}
+registerShutdownSignals(process, shutdown)
 
 log.info('Ontology Search API starting', { port })
 

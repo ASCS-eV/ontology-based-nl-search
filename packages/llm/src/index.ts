@@ -13,13 +13,22 @@
  */
 import { getConfig } from '@ontology-search/core/config'
 import { getInitializedStore, warmupRetrievalIndex } from '@ontology-search/search'
+import type { LlmStructuredResponse } from '@ontology-search/search/types'
 
 import { warmupAgentPrompt } from './agent/index.js'
 import { getAgentBackend } from './backend.js'
 import { providerContextFromConfig, withProviderErrorTranslation } from './provider-errors.js'
 
 export { warmupAgentPrompt }
-import type { LlmStructuredResponse } from '@ontology-search/search/types'
+
+/**
+ * Release any long-lived resources held by the active LLM backend
+ * (subprocesses, pre-warmed session pools). Safe, idempotent no-op for
+ * stateless backends or when no client was started.
+ */
+export async function closeLlmBackend(): Promise<void> {
+  await getAgentBackend().close?.()
+}
 
 // Re-export the SHACL slot-validation helpers so the api app can use the
 // same gate in its /refine composition root without depending on internal
