@@ -46,12 +46,13 @@ interface LogEntry {
  * here are still declared in the Zod schema for documentation.
  */
 function resolveLogLevel(): LogLevel {
+  // Browser bundles (e.g. shared graphql-ir error paths) have no Node `process`.
   // eslint-disable-next-line no-restricted-syntax
-  const explicit = process.env.LOG_LEVEL as LogLevel | undefined
+  const env = typeof process !== 'undefined' ? process.env : undefined
+  const explicit = env?.LOG_LEVEL as LogLevel | undefined
   if (explicit && explicit in LOG_LEVEL_PRIORITY) return explicit
 
-  // eslint-disable-next-line no-restricted-syntax
-  const nodeEnv = process.env.NODE_ENV
+  const nodeEnv = env?.NODE_ENV
   // Silent in test unless explicitly enabled
   if (nodeEnv === 'test') return 'silent'
   return nodeEnv === 'production' ? 'info' : 'debug'
