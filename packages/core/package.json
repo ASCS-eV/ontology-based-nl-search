@@ -69,6 +69,11 @@
       "types": "./src/cache/lru.ts",
       "import": "./dist/cache/lru.js",
       "default": "./dist/cache/lru.js"
+    },
+    "./text/lexical": {
+      "types": "./src/text/lexical.ts",
+      "import": "./dist/text/lexical.js",
+      "default": "./dist/text/lexical.js"
     }
   },
   "scripts": {

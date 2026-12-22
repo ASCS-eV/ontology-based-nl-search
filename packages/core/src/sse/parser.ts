@@ -57,7 +57,8 @@ export function parseSSEBuffer<T = unknown>(buffer: string, pendingEvent = ''): 
   const remainder = lines.pop() ?? ''
 
   let currentEvent = pendingEvent
-  for (const line of lines) {
+  for (const rawLine of lines) {
+    const line = rawLine.endsWith('\r') ? rawLine.slice(0, -1) : rawLine
     if (line.startsWith('event: ')) {
       currentEvent = line.slice(7)
     } else if (line.startsWith('data: ') && currentEvent) {
