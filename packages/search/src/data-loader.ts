@@ -100,18 +100,21 @@ function buildContextMap(artifacts: ArtifactRoot): Map<string, unknown> {
         if (!content) continue
         try {
           const ctx = JSON.parse(content)
-          // The context file's @context object is what we want to inline
+          // The context file's @context value is what we want to inline
           if (ctx['@context']) {
-            // Index by any @import or @base IRI, or by the namespace pattern
-            // Typically the context IRI matches the ontology namespace
+            // Index by any @vocab or @base IRI (including array-valued local contexts)
             const ctxObj = ctx['@context']
-            if (typeof ctxObj === 'object' && ctxObj['@vocab']) {
-              map.set(ctxObj['@vocab'], ctxObj)
-            }
-            // Also index by common URL patterns (with/without trailing slash)
-            if (typeof ctxObj === 'object' && ctxObj['@base']) {
-              map.set(ctxObj['@base'], ctxObj)
-              map.set(ctxObj['@base'].replace(/\/$/, ''), ctxObj)
+            const ctxEntries = Array.isArray(ctxObj) ? ctxObj : [ctxObj]
+            for (const part of ctxEntries) {
+              if (!part || typeof part !== 'object') continue
+              const record = part as Record<string, unknown>
+              if (typeof record['@vocab'] === 'string') {
+                map.set(record['@vocab'], ctxObj)
+              }
+              if (typeof record['@base'] === 'string') {
+                map.set(record['@base'], ctxObj)
+                map.set(record['@base'].replace(/\/$/, ''), ctxObj)
+              }
             }
           }
         } catch {
@@ -126,28 +129,42 @@ function buildContextMap(artifacts: ArtifactRoot): Map<string, unknown> {
 }
 
 /**
- * Resolve a remote @context reference to a local inline context.
- * Returns the modified JSON string with the context inlined, or the
+ * Resolve remote @context references to local inline contexts: the
+ * `@context` IRI itself, or each IRI entry of an `@context` array. An
+ * array's contexts are processed in order ([JSON-LD11] §4.1), so an inlined
+ * entry keeps its place, array-valued local contexts are flattened rather than
+ * nested, and entries that follow (e.g. a local `{"@vocab": null}`) still
+ * refine it. Returns the modified JSON string with the contexts inlined, or the
  * original string if no local context matches.
  */
 function resolveLocalContext(jsonContent: string, contextMap: Map<string, unknown>): string {
   if (contextMap.size === 0) return jsonContent
 
   try {
-    const doc = JSON.parse(jsonContent)
-    if (typeof doc['@context'] !== 'string') return jsonContent
+    const doc: unknown = JSON.parse(jsonContent)
+    if (doc === null || typeof doc !== 'object' || Array.isArray(doc)) return jsonContent
+    const record = doc as Record<string, unknown>
+    const own = record['@context']
+    if (own === undefined || own === null) return jsonContent
 
-    const remoteUrl = doc['@context']
-    const localCtx = contextUrlCandidates(remoteUrl)
-      .map((url) => contextMap.get(url))
-      .find((ctx) => ctx !== undefined)
+    const entries = Array.isArray(own) ? own : [own]
+    let inlined = false
+    const resolved = entries.flatMap((entry: unknown) => {
+      if (typeof entry !== 'string') return [entry]
+      const localCtx = contextUrlCandidates(entry)
+        .map((url) => contextMap.get(url))
+        .find((ctx) => ctx !== undefined)
+      if (localCtx === undefined) return [entry]
+      inlined = true
+      return Array.isArray(localCtx) ? localCtx : [localCtx]
+    })
 
-    if (!localCtx) return jsonContent
+    if (!inlined) return jsonContent
 
-    // Replace remote URL with inline context
-    doc['@context'] = localCtx
-    return JSON.stringify(doc)
+    record['@context'] = Array.isArray(own) || resolved.length > 1 ? resolved : resolved[0]
+    return JSON.stringify(record)
   } catch {
+    // intentional: malformed JSON-LD is passed through so the RDF parser reports it.
     return jsonContent
   }
 }
