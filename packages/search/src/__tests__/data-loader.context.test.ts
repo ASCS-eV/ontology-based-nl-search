@@ -4,9 +4,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 import { resetConfig } from '@ontology-search/core/config'
+import { OxigraphStore } from '@ontology-search/sparql'
 import { describe, expect, it, vi } from 'vitest'
 
-import { OxigraphStore } from '../../../sparql/src/oxigraph-store.js'
 import { contextUrlCandidates, loadSampleData, withJsonLdBase } from '../data-loader.js'
 
 describe('contextUrlCandidates', () => {
@@ -139,6 +139,108 @@ describe('loadSampleData — manifest data sources', () => {
       const whole = await store.query('SELECT ?t WHERE { <urn:item:3> a ?t }')
       expect(whole.results.bindings.map((b) => b['t']?.value)).toEqual([
         'http://example.org/whole/Item',
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      vi.unstubAllEnvs()
+      resetConfig()
+    }
+  }, 120_000)
+
+  it('resolves a context IRI inside an @context array, keeping entry order so later overrides win', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'data-sources-'))
+    const dataDir = join(root, 'data')
+    mkdirSync(join(root, 'artifacts', 'demo'), { recursive: true })
+    mkdirSync(dataDir)
+    writeFileSync(join(root, 'artifacts', 'demo', 'demo.context.jsonld'), context(`${VOCAB}size`))
+    writeFileSync(
+      join(dataDir, 'item.jsonld'),
+      JSON.stringify({
+        '@context': [
+          'http://example.org/demo#context',
+          {
+            '@vocab': null,
+            Item: `${VOCAB}Item`,
+            size: 'http://example.org/override#size',
+            colour: `${VOCAB}colour`,
+          },
+        ],
+        '@id': 'urn:item:1',
+        '@type': 'Item',
+        size: 'L',
+        colour: 'red',
+        unmapped: 'ignored-because-vocab-is-null',
+      })
+    )
+    writeFileSync(
+      join(root, 'ontology-sources.json'),
+      JSON.stringify({ sources: [{ path: 'artifacts', data: 'data' }] })
+    )
+    vi.stubEnv('ONTOLOGY_ROOT', root)
+    resetConfig()
+    try {
+      const store = new OxigraphStore()
+      await loadSampleData(store)
+      const item = await store.query(
+        `SELECT ?size ?colour WHERE { <urn:item:1> a <${VOCAB}Item> ; <http://example.org/override#size> ?size ; <${VOCAB}colour> ?colour }`
+      )
+      expect(item.results.bindings.map((b) => [b['size']?.value, b['colour']?.value])).toEqual([
+        ['L', 'red'],
+      ])
+      // `@vocab: null` after the inlined context suppresses unmapped terms.
+      const unmapped = await store.query(
+        'SELECT ?p WHERE { <urn:item:1> ?p "ignored-because-vocab-is-null" }'
+      )
+      expect(unmapped.results.bindings).toEqual([])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+      vi.unstubAllEnvs()
+      resetConfig()
+    }
+  }, 120_000)
+
+  it('inlines multiple context IRIs and flattens array-valued local contexts without nesting', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'data-sources-'))
+    const dataDir = join(root, 'data')
+    mkdirSync(join(root, 'artifacts', 'demo'), { recursive: true })
+    mkdirSync(join(root, 'artifacts', 'extra'), { recursive: true })
+    mkdirSync(dataDir)
+    writeFileSync(
+      join(root, 'artifacts', 'demo', 'demo.context.jsonld'),
+      JSON.stringify({
+        '@context': [{ '@vocab': VOCAB }, { size: `${VOCAB}size` }],
+      })
+    )
+    writeFileSync(
+      join(root, 'artifacts', 'extra', 'extra.context.jsonld'),
+      JSON.stringify({
+        '@context': { '@vocab': 'http://example.org/extra#', tag: 'http://example.org/extra#tag' },
+      })
+    )
+    writeFileSync(
+      join(dataDir, 'item.jsonld'),
+      JSON.stringify({
+        '@context': ['http://example.org/demo#context', 'http://example.org/extra#context'],
+        '@id': 'urn:item:2',
+        '@type': `${VOCAB}Item`,
+        size: 'M',
+        tag: 'highway',
+      })
+    )
+    writeFileSync(
+      join(root, 'ontology-sources.json'),
+      JSON.stringify({ sources: [{ path: 'artifacts', data: 'data' }] })
+    )
+    vi.stubEnv('ONTOLOGY_ROOT', root)
+    resetConfig()
+    try {
+      const store = new OxigraphStore()
+      await loadSampleData(store)
+      const item = await store.query(
+        `SELECT ?size ?tag WHERE { <urn:item:2> a <${VOCAB}Item> ; <${VOCAB}size> ?size ; <http://example.org/extra#tag> ?tag }`
+      )
+      expect(item.results.bindings.map((b) => [b['size']?.value, b['tag']?.value])).toEqual([
+        ['M', 'highway'],
       ])
     } finally {
       rmSync(root, { recursive: true, force: true })
