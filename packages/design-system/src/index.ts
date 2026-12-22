@@ -1,5 +1,10 @@
 export { Alert, Button, Card, Heading, Pill, Spinner } from './components/primitives'
-export { DesignSystemProvider, type DesignSystemProviderProps, useDesignSystem } from './provider'
+export {
+  DesignSystemProvider,
+  type DesignSystemProviderProps,
+  useComponents,
+  useDesignSystem,
+} from './provider'
 export type {
   BrandConfig,
   BrandLink,

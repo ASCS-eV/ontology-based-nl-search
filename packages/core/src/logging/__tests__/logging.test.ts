@@ -122,5 +122,30 @@ describe('logging', () => {
       const logger = createComponentLogger('warmup')
       expect(logger.requestId).toBe('sys_warmup')
     })
+
+    it('resolves log level without throwing when global process is undefined (browser bundle)', () => {
+      resetLogLevel()
+      const origProcess = globalThis.process
+      const spy = vi.spyOn(console, 'info').mockImplementation(() => {})
+      try {
+        // Simulate a browser runtime where `process` does not exist.
+        Object.defineProperty(globalThis, 'process', {
+          value: undefined,
+          configurable: true,
+          writable: true,
+        })
+        const logger = createComponentLogger('browser')
+        expect(() => logger.info('browser-safe')).not.toThrow()
+        expect(spy).toHaveBeenCalledTimes(1)
+      } finally {
+        Object.defineProperty(globalThis, 'process', {
+          value: origProcess,
+          configurable: true,
+          writable: true,
+        })
+        spy.mockRestore()
+        resetLogLevel()
+      }
+    })
   })
 })
