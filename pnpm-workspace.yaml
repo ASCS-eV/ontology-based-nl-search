@@ -49,7 +49,7 @@ overrides:
   # minimatch lineage to 10.x (which depends on brace-expansion@^5) and floor
   # brace-expansion at the patched 5.0.12. minimatch is dev-tooling only (ESLint /
   # typescript-eslint — no runtime consumer). Verified: lint + typecheck + tests pass.
-  minimatch: ^10.2.5
+  minimatch: ^11.0.8
   brace-expansion: ^5.0.12
   # Two quadratic-CPU advisories against the same 4.x line, so the floor is the
   # higher of the two patched versions:
@@ -74,6 +74,11 @@ overrides:
   '@babel/core@<=7.29.0': ^7.29.6
   baseline-browser-mapping@>=2.0.0 <2.11.0: ^2.11.0
   browserslist@<=4.28.6: ^4.28.7
+  # Three Windows command/argument-injection advisories reached via
+  # eslint-config -> typescript-eslint -> eslint -> cross-spawn:
+  #   GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh (high),
+  #   GHSA-w3gc-668g-rf8f (high) — all patched in 7.1.1.
+  cross-spawn@>=7.0.0 <7.1.1: ^7.1.1
   dompurify@<3.4.7: ^3.4.7
   dompurify@<3.4.9: ^3.4.9
   dompurify@<=3.4.10: ^3.4.11
@@ -89,7 +94,7 @@ overrides:
   fast-uri@>=3.0.0 <3.1.6: ^3.1.6
   fast-uri@>=3.0.0 <=3.1.3: ^3.1.4
   fast-uri@>=3.1.2 <3.1.6: ^3.1.6
-  hono@<4.13.5: ^4.13.5
+  hono@<4.13.16: ^4.13.16
   js-yaml@>=4.0.0 <4.3.2: ^4.3.2
   mermaid@>=11.0.0-alpha.1 <11.16.1: ^11.16.1
   mermaid@>=11.0.0-alpha.1 <=11.14.0: ^11.15.0
@@ -99,16 +104,15 @@ overrides:
   nanoid@<3.3.18: ^3.3.18
   postcss@<=8.5.17: ^8.5.18
   postcss@<=8.5.22: ^8.5.23
-  # Two advisories in the seroval line that @tanstack/router-core (the web app's
-  # router) serializes route state with, both reachable through `fromJSON()`:
-  #   GHSA-p6vx-979v-rg4c — Promise thenable assimilation invokes plugin-produced
-  #                         callables, a bypass of GHSA-mv8w-475r-vwqw (critical),
-  #                         patched in 1.6.1
-  #   GHSA-jp82-f5mq-hwhp — memory exhaustion via an unchecked TypedArray length
-  #                         (high), patched in 1.6.3
-  # The floor is the higher of the two. Reached under `--prod --audit-level=moderate`
-  # through apps/web → @tanstack/react-router → @tanstack/router-core.
-  seroval@<1.6.3: ^1.6.3
+  # GHSA-rfgr-cjwv-66j6 (moderate), patched in 7.8.6.
+  semver@>=7.0.0 <7.8.6: ^7.8.6
+  # Advisories in the seroval line that @tanstack/router-core (the web app's
+  # router) serializes route state with:
+  #   GHSA-p6vx-979v-rg4c (critical, patched in 1.6.1)
+  #   GHSA-jp82-f5mq-hwhp (high, patched in 1.6.3)
+  #   GHSA-9wx9-5pv9-3349 (moderate, patched in 1.6.10)
+  #   GHSA-f86p-h4j2-7qgj (moderate, patched in 1.6.11)
+  seroval@<1.6.11: ^1.6.11
   tar@<=7.5.20: ^7.5.21
   vite@<=6.4.2: ^6.4.3
   ws@>=8.0.0 <8.20.1: ^8.20.1

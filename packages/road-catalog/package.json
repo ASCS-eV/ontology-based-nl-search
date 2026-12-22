@@ -24,7 +24,7 @@
   "devDependencies": {
     "@ontology-search/typescript-config": "workspace:*",
     "@vitest/coverage-v8": "4.1.11",
-    "fast-xml-parser": "^5.2.5",
+    "fast-xml-parser": "^5.12.1",
     "prettier": "^3.8.3",
     "rimraf": "^6.0.0",
     "typescript": "~5.9.3",
