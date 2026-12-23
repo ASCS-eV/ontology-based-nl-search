@@ -182,9 +182,32 @@ export function getModel(modelId: string = getConfig().AI_MODEL): LanguageModel 
     }
 
     case 'ollama': {
+      // Disable hidden chain-of-thought on reasoning-capable local models
+      // (e.g. Qwen3) when `LLM_THINKING === 'off'` (default). Ollama's OpenAI-
+      // compatible endpoint honors `reasoning_effort: 'none'` and accepts it
+      // harmlessly on non-reasoning models, cutting latency by >5x.
+      const disableThinking = config.LLM_THINKING === 'off'
       const ollama = createOpenAI({
         baseURL: config.OLLAMA_BASE_URL,
         apiKey: 'ollama',
+        ...(disableThinking
+          ? {
+              fetch: async (input, init) => {
+                if (typeof init?.body === 'string') {
+                  try {
+                    const body = JSON.parse(init.body) as Record<string, unknown>
+                    if (body.reasoning_effort === undefined) {
+                      body.reasoning_effort = 'none'
+                      return fetch(input, { ...init, body: JSON.stringify(body) })
+                    }
+                  } catch {
+                    // Forward non-JSON payloads unchanged.
+                  }
+                }
+                return fetch(input, init)
+              },
+            }
+          : {}),
       })
       return ollama.chat(modelId)
     }

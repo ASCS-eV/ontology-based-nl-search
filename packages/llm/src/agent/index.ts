@@ -158,6 +158,8 @@ async function executeAgentRun(
     maxDomains: policy.retrieval.maxDomains,
     maxCards: policy.retrieval.maxCards,
     maxContextChars: policy.retrieval.maxContextChars,
+    ...(policy.retrieval.includeFragments === false ? { includeFragments: false } : {}),
+    ...(policy.promptMode === 'compact' ? { promptMode: 'compact' as const } : {}),
   })
   endRetrieval()
 
@@ -183,7 +185,9 @@ async function executeAgentRun(
     model,
     instructions: prompt,
     prompt: naturalLanguageQuery,
-    tools: { ...lookupTools, ...agentTools },
+    // When maxSteps is 1, only submit_slots can ever run — omit lookup tool
+    // schemas so the model saves ~1k prompt tokens and submits in one turn.
+    tools: policy.maxSteps === 1 ? agentTools : { ...lookupTools, ...agentTools },
     // Every step must be a tool call — a bounded lookup or the single
     // submission tool; prose-only turns are impossible.
     toolChoice: 'required' as const,

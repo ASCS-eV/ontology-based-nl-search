@@ -135,6 +135,7 @@ async function createSession(prompt: string): Promise<CopilotSession> {
   // model is decided from its advertised capabilities (see reasoning-effort.ts).
   const reasoningEffort = await resolveSessionEffort(c, policy.model, policy.reasoningEffort)
 
+  const singleStep = policy.maxSteps === 1
   return c.createSession({
     model: policy.model,
     // [SDK] `reasoningEffort` is typed low|medium|high|xhigh|max, but runtimes
@@ -144,8 +145,8 @@ async function createSession(prompt: string): Promise<CopilotSession> {
     ...(reasoningEffort ? { reasoningEffort: reasoningEffort as 'low' } : {}),
     onPermissionRequest: approveAll,
     systemMessage: { mode: 'replace', content: prompt },
-    tools: [buildSubmitSlotsTool(), ...buildLookupTools()],
-    availableTools: [...policy.lookupTools, policy.forcedTool],
+    tools: singleStep ? [buildSubmitSlotsTool()] : [buildSubmitSlotsTool(), ...buildLookupTools()],
+    availableTools: singleStep ? [policy.forcedTool] : [...policy.lookupTools, policy.forcedTool],
   })
 }
 
@@ -175,7 +176,9 @@ async function replenishPool(): Promise<void> {
     const needed = POOL_SIZE - readyPool.length
     if (needed <= 0) return
     const sessions = await Promise.all(
-      Array.from({ length: needed }, () => createSession(getStaticCore()))
+      Array.from({ length: needed }, () =>
+        createSession(getStaticCore(getAgentPolicy().promptMode))
+      )
     )
     if (poolClosed) {
       disconnectSessions(sessions)
@@ -218,7 +221,7 @@ async function acquireSession(): Promise<CopilotSession> {
   void replenishPool()
   if (session) return session
   // Pool exhausted — create inline (rare, only under burst)
-  return createSession(getStaticCore())
+  return createSession(getStaticCore(getAgentPolicy().promptMode))
 }
 
 /**
@@ -235,7 +238,7 @@ export async function getPersistentSession(): Promise<CopilotSession> {
   // Return a placeholder — warmup doesn't actually need a session reference,
   // it just triggers background creation.
   if (readyPool.length > 0) return readyPool[0]!
-  return createSession(getStaticCore())
+  return createSession(getStaticCore(getAgentPolicy().promptMode))
 }
 
 // ─── Prompt-cache priming ────────────────────────────────────────────────────
@@ -317,6 +320,8 @@ export async function runCopilotAgent(
     maxDomains: policy.retrieval.maxDomains,
     maxCards: policy.retrieval.maxCards,
     maxContextChars: policy.retrieval.maxContextChars,
+    ...(policy.retrieval.includeFragments === false ? { includeFragments: false } : {}),
+    ...(policy.promptMode === 'compact' ? { promptMode: 'compact' as const } : {}),
   })
   endRetrieval()
 

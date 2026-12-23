@@ -225,12 +225,25 @@ const envSchema = z.object({
     .union([z.enum(['off', 'adaptive']), z.coerce.number().int().positive()])
     .default('off'),
   /**
+   * Prompt size profile for slot-filling: `full` (default) uses the complete
+   * instruction core with examples; `compact` uses a concise instruction core
+   * (~700 chars) suited for local/smaller-context models such as Ollama's
+   * default 4096-token window.
+   */
+  LLM_PROMPT_MODE: z.enum(['full', 'compact']).default('full'),
+  /**
    * Schema-retrieval routing budget: at most this many primary domains are
    * selected per query for the composed system prompt.
    */
   RETRIEVAL_MAX_DOMAINS: z.coerce.number().int().positive().default(3),
   /** Schema-retrieval selection budget: at most this many term cards per query. */
   RETRIEVAL_MAX_CARDS: z.coerce.number().int().positive().default(40),
+  /**
+   * Include raw SHACL Turtle fragments in the composed prompt (`true`, default).
+   * Setting `false` renders every selected property as a compact one-line
+   * distilled card, cutting prompt size by 3–10× on large ontologies.
+   */
+  RETRIEVAL_INCLUDE_FRAGMENTS: z.stringbool().default(true),
   /**
    * Bound on the raw SHACL fragment payload per query, in characters.
    * Overflowing fragments degrade to distilled one-line cards (coverage is

@@ -78,13 +78,19 @@
       "description": "Search slots: fill only properties where the user expressed intent"
     },
     "interpretation": {
+      "default": {
+        "summary": "",
+        "mappedTerms": []
+      },
       "type": "object",
       "properties": {
         "summary": {
-          "type": "string",
-          "description": "Human-readable summary of what was understood"
+          "default": "",
+          "description": "Human-readable summary of what was understood",
+          "type": "string"
         },
         "mappedTerms": {
+          "default": [],
           "type": "array",
           "items": {
             "type": "object",
@@ -127,6 +133,7 @@
       "additionalProperties": false
     },
     "gaps": {
+      "default": [],
       "type": "array",
       "items": {
         "type": "object",

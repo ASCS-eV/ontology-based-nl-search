@@ -24,7 +24,7 @@ import { searchedDomains } from '@ontology-search/search/compiler'
 import type { SparqlStore } from '@ontology-search/sparql/types'
 
 import { composeRetrievedSections, joinPromptParts } from '../prompt/compose.js'
-import { buildStaticCore } from '../prompt/static-core.js'
+import { buildStaticCore, type PromptMode } from '../prompt/static-core.js'
 
 // ─── Module-private singleton cache ──────────────────────────────────────────
 
@@ -91,6 +91,8 @@ export interface BuildRequestPromptOptions {
   maxContextChars?: number
   /** false = distilled cards instead of raw SHACL fragments. */
   includeFragments?: boolean
+  /** Instruction profile (`'full'` default, `'compact'` for small/local models). */
+  promptMode?: PromptMode
   /**
    * The domains the request is scoped to, as the user selected them. Only
    * the domains the scope searches are routed (see `searchedDomains`).
@@ -121,5 +123,5 @@ export async function buildRequestPrompt(
     ...(options.scope === undefined ? {} : { domains: await searchedDomains(options.scope) }),
   })
   const tail = composeRetrievedSections(retrieved)
-  return { prompt: joinPromptParts(buildStaticCore(), tail), tail, retrieved }
+  return { prompt: joinPromptParts(buildStaticCore(options.promptMode), tail), tail, retrieved }
 }

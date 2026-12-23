@@ -121,3 +121,12 @@ describe('getAgentPolicy — LLM_THINKING mode (Anthropic reasoning)', () => {
     expect(getAgentPolicy().thinking).toBeNull()
   })
 })
+
+describe('getAgentPolicy — low-latency prompt & retrieval knobs', () => {
+  it('forwards LLM_PROMPT_MODE and RETRIEVAL_INCLUDE_FRAGMENTS to the policy', () => {
+    cfg.value = config({ LLM_PROMPT_MODE: 'compact', RETRIEVAL_INCLUDE_FRAGMENTS: false })
+    const policy = getAgentPolicy()
+    expect(policy.promptMode).toBe('compact')
+    expect(policy.retrieval.includeFragments).toBe(false)
+  })
+})

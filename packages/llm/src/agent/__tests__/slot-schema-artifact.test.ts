@@ -28,4 +28,12 @@ describe('submit_slots JSON Schema artifact', () => {
     const serialized = JSON.stringify(jsonSchema, null, 2) + '\n'
     await expect(serialized).toMatchFileSnapshot('../../../schema/submit-slots.schema.json')
   })
+
+  it('defaults omitted interpretation and gaps so concise single-turn models succeed', () => {
+    const parsed = slotSubmissionSchema.parse({
+      slots: { domains: ['scenario'], filters: { road_type__code: 'highway' }, ranges: {} },
+    })
+    expect(parsed.interpretation).toEqual({ summary: '', mappedTerms: [] })
+    expect(parsed.gaps).toEqual([])
+  })
 })

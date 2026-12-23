@@ -75,6 +75,8 @@ export async function runClaudeCodeAgent(
     maxDomains: policy.retrieval.maxDomains,
     maxCards: policy.retrieval.maxCards,
     maxContextChars: policy.retrieval.maxContextChars,
+    ...(policy.retrieval.includeFragments === false ? { includeFragments: false } : {}),
+    ...(policy.promptMode === 'compact' ? { promptMode: 'compact' as const } : {}),
   })
   endRetrieval()
 

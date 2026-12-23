@@ -51,24 +51,29 @@ export const slotSubmissionSchema = z.object({
       ),
     })
     .describe('Search slots: fill only properties where the user expressed intent'),
-  interpretation: interpretationWireSchema.extend({
-    summary: z.string().describe('Human-readable summary of what was understood'),
-    mappedTerms: z.array(
-      z.object({
-        input: z.string().describe('What the user said'),
-        mapped: z.string().describe('Ontology concept/slot value it maps to'),
-        confidence: z.enum(['high', 'medium', 'low']).describe('Mapping confidence'),
-        property: z.string().optional().describe('The property name used'),
-      })
-    ),
-  }),
+  interpretation: interpretationWireSchema
+    .extend({
+      summary: z.string().default('').describe('Human-readable summary of what was understood'),
+      mappedTerms: z
+        .array(
+          z.object({
+            input: z.string().describe('What the user said'),
+            mapped: z.string().describe('Ontology concept/slot value it maps to'),
+            confidence: z.enum(['high', 'medium', 'low']).describe('Mapping confidence'),
+            property: z.string().optional().describe('The property name used'),
+          })
+        )
+        .default([]),
+    })
+    .default({ summary: '', mappedTerms: [] }),
   gaps: gapsWireSchema.element
     .extend({
       term: z.string().describe('Unmapped user term'),
       reason: z.string().describe('Why it could not be mapped to a slot'),
       suggestions: z.array(z.string()).optional().describe('Nearest slot values'),
     })
-    .array(),
+    .array()
+    .default([]),
 })
 
 export type SlotSubmissionParams = z.infer<typeof slotSubmissionSchema>

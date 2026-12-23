@@ -16,6 +16,7 @@
 
 import { getConfig } from '@ontology-search/core/config'
 
+import type { PromptMode } from '../prompt/static-core.js'
 import { SCHEMA_TOOL_NAMES } from './schema-tools.js'
 
 // ─── Policy Types ────────────────────────────────────────────────────────────
@@ -110,7 +111,10 @@ export interface AgentPolicy {
     readonly maxDomains: number
     readonly maxCards: number
     readonly maxContextChars: number
+    readonly includeFragments?: boolean
   }
+  /** Prompt instruction profile (`'full'` default, `'compact'` for small/local models). */
+  readonly promptMode?: PromptMode
 }
 
 // ─── Policy Factory ──────────────────────────────────────────────────────────
@@ -186,6 +190,8 @@ export function getAgentPolicy(task: AgentTask = 'search'): AgentPolicy {
       maxDomains: config.RETRIEVAL_MAX_DOMAINS,
       maxCards: config.RETRIEVAL_MAX_CARDS,
       maxContextChars: config.RETRIEVAL_MAX_CONTEXT_CHARS,
+      includeFragments: config.RETRIEVAL_INCLUDE_FRAGMENTS,
     },
+    promptMode: config.LLM_PROMPT_MODE,
   }
 }
